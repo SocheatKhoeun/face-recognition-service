@@ -1,0 +1,22 @@
+fastapi
+uvicorn
+
+numpy
+opencv-python
+
+insightface
+onnxruntime
+
+faiss-cpu
+
+pymysql
+SQLAlchemy
+alembic
+
+pydantic-settings
+python-multipart
+python-dotenv
+
+# dev / tests
+pytest
+httpx

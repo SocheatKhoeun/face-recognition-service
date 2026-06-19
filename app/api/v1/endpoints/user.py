@@ -1,0 +1,24 @@
+from fastapi import APIRouter, Depends, File, Form, UploadFile
+
+from app.api.dependencies import get_face_service
+from app.domain.schemas.user import RegisterResponse, VerifyResponse
+from app.usecases.user import FaceService
+
+router = APIRouter(tags=["face"])
+
+
+@router.post("/register", response_model=RegisterResponse)
+async def register(
+    user_id: str = Form(...),
+    file: UploadFile = File(...),
+    service: FaceService = Depends(get_face_service),
+):
+    return service.register(user_id, await file.read())
+
+
+@router.post("/verify", response_model=VerifyResponse)
+async def verify(
+    file: UploadFile = File(...),
+    service: FaceService = Depends(get_face_service),
+):
+    return service.verify(await file.read())
