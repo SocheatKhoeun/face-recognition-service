@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     EMBEDDING_DIM: int = 512
     MATCH_THRESHOLD: float = 0.6
 
+    # API auth
+    API_KEY: str
+
     @property
     def database_url(self) -> str:
         return (

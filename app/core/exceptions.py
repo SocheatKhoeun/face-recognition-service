@@ -26,6 +26,11 @@ class NoUsersRegistered(DomainError):
     detail = "No users found"
 
 
+class UserNotFound(DomainError):
+    status_code = 404
+    detail = "User not found"
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _handle_domain_error(request: Request, exc: DomainError):

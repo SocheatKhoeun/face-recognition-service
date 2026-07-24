@@ -1,6 +1,9 @@
 import json
+from typing import Optional
 
-from app.core.exceptions import NoFaceDetected, NoUsersRegistered
+import numpy as np
+
+from app.core.exceptions import NoFaceDetected, NoUsersRegistered, UserNotFound
 from app.domain.schemas.user import RegisterResponse, VerifyResponse
 from app.interfaces.embedder import FaceEmbedder
 from app.interfaces.repositories.face_index import FaceIndexRepository
@@ -42,7 +45,12 @@ class FaceService:
             message=message, user_id=user_id, embedding=emb.tolist()
         )
 
-    def verify(self, image_bytes: bytes) -> VerifyResponse:
+    def verify(
+        self, image_bytes: bytes, user_id: Optional[str] = None
+    ) -> VerifyResponse:
+        if user_id is not None:
+            return self._verify_against_user(image_bytes, user_id)
+
         if len(self.index) == 0:
             raise NoUsersRegistered()
 
@@ -50,7 +58,26 @@ class FaceService:
         if emb is None:
             raise NoFaceDetected()
 
-        user_id, score = self.index.search(emb)
+        matched_id, score = self.index.search(emb)
+        matched = score > self.threshold
+
+        return VerifyResponse(
+            user_id=matched_id if matched else None,
+            score=score,
+            match=matched,
+        )
+
+    def _verify_against_user(self, image_bytes: bytes, user_id: str) -> VerifyResponse:
+        user = self.users.get(user_id)
+        if user is None:
+            raise UserNotFound()
+
+        emb = self.embedder.extract(image_bytes)
+        if emb is None:
+            raise NoFaceDetected()
+
+        stored_emb = np.array(json.loads(user.embedding), dtype="float32")
+        score = float(np.dot(emb, stored_emb))
         matched = score > self.threshold
 
         return VerifyResponse(

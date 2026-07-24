@@ -1,6 +1,8 @@
+import secrets
 from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
+from fastapi.security import APIKeyHeader
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -13,6 +15,16 @@ from app.infrastructure.repositories.sqlalchemy_user_repository import (
 from app.interfaces.embedder import FaceEmbedder
 from app.interfaces.repositories.face_index import FaceIndexRepository
 from app.usecases.user import FaceService
+
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def verify_api_key(api_key: str = Depends(_api_key_header)) -> None:
+    if not api_key or not secrets.compare_digest(api_key, settings.API_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+        )
 
 
 # Singletons: the FAISS index and the loaded model are shared across requests.

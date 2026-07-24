@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.core.exceptions import NoFaceDetected, NoUsersRegistered
+from app.core.exceptions import NoFaceDetected, NoUsersRegistered, UserNotFound
 from app.usecases.user import FaceService
 
 
@@ -66,3 +66,31 @@ def test_verify_no_users_raises(user_repo, face_index, embedder):
     service = make_service(user_repo, face_index, embedder)
     with pytest.raises(NoUsersRegistered):
         service.verify(img([1.0, 0.0, 0.0]))
+
+
+def test_verify_with_user_id_match(user_repo, face_index, embedder):
+    service = make_service(user_repo, face_index, embedder)
+    service.register("alice", img([1.0, 0.0, 0.0]))
+    service.register("bob", img([0.0, 1.0, 0.0]))
+
+    res = service.verify(img([1.0, 0.0, 0.0]), user_id="alice")
+
+    assert res.match is True
+    assert res.user_id == "alice"
+    assert res.score == pytest.approx(1.0)
+
+
+def test_verify_with_user_id_mismatch_returns_no_match(user_repo, face_index, embedder):
+    service = make_service(user_repo, face_index, embedder)
+    service.register("alice", img([1.0, 0.0, 0.0]))
+
+    res = service.verify(img([0.0, 1.0, 0.0]), user_id="alice")
+
+    assert res.match is False
+    assert res.user_id is None
+
+
+def test_verify_with_unknown_user_id_raises(user_repo, face_index, embedder):
+    service = make_service(user_repo, face_index, embedder)
+    with pytest.raises(UserNotFound):
+        service.verify(img([1.0, 0.0, 0.0]), user_id="ghost")
