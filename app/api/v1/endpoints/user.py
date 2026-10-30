@@ -22,6 +22,7 @@ async def register(
 async def verify(
     file: UploadFile = File(...),
     user_id: Optional[str] = Form(None),
+    liveness_token: Optional[str] = Form(None),
     service: FaceService = Depends(get_face_service),
 ):
-    return service.verify(await file.read(), user_id)
+    return service.verify(await file.read(), user_id, liveness_token)

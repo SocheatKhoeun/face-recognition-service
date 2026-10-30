@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Scan Tester</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #dfe3e8;
+    --accent: #2563eb; --accent-text: #ffffff; --ok: #15803d; --ok-bg: #dcfce7;
+    --bad: #b91c1c; --bad-bg: #fee2e2; --warn: #a16207; --warn-bg: #fef3c7;
+    --code-bg: #f1f3f6; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa4b1; --line: #2a3039;
+      --accent: #3b82f6; --ok: #4ade80; --ok-bg: #12301f; --bad: #f87171; --bad-bg: #3a1717;
+      --warn: #fbbf24; --warn-bg: #3a2f10; --code-bg: #0c0f13; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { margin: 0 0 10px; font-size: 18px; }
+  .settings { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  label.inline { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
+  input[type=text], input[type=password], input[type=url], select {
+    font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--text); min-width: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px;
+         padding: 16px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 14px; box-shadow: var(--shadow); margin-bottom: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 15px; }
+  .card p.help { margin: -4px 0 10px; color: var(--muted); font-size: 12.5px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--bg); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .stage { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
+  .stage video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .guide { position: absolute; left: 50%; top: 48%; width: 46%; aspect-ratio: 3 / 4;
+           transform: translate(-50%, -50%); border: 3px dashed rgba(255,255,255,.55); border-radius: 50%;
+           pointer-events: none; }
+  .prompt { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px; text-align: center;
+            font-size: 22px; font-weight: 600; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+               font-size: 96px; font-weight: 700; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+  .rec { position: absolute; top: 10px; left: 10px; padding: 3px 8px; border-radius: 4px; background: #dc2626;
+         color: #fff; font-size: 12px; font-weight: 700; }
+  .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                 color: #9aa4b1; font-size: 14px; text-align: center; padding: 20px; }
+  .hidden { display: none !important; }
+  .thumb { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12.5px; }
+  .thumb img { width: 72px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+  .steps { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .steps li { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; }
+  .steps li.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .steps li.pass { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .steps li.fail { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.neutral { background: var(--code-bg); color: var(--muted); }
+  .token { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all;
+           background: var(--code-bg); padding: 6px 8px; border-radius: 6px; }
+  .verdict { font-size: 22px; font-weight: 700; margin: 4px 0 8px; }
+  .verdict.ok { color: var(--ok); } .verdict.bad { color: var(--bad); } .verdict.warn { color: var(--warn); }
+  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
+  dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+  .hint { padding: 8px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); margin: 8px 0; }
+  pre { margin: 0; background: var(--code-bg); padding: 10px; border-radius: 6px; overflow: auto;
+        max-height: 340px; font-size: 12px; }
+  details summary { cursor: pointer; color: var(--muted); margin: 8px 0 6px; }
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line);
+          border-radius: 8px; margin-bottom: 12px; }
+  .tab { flex: 1 1 0; min-width: 0; border: 0; background: transparent; border-radius: 6px; padding: 8px 6px;
+         display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.2; }
+  .tab small { color: var(--muted); font-size: 11.5px; }
+  .tab[aria-selected="true"] { background: var(--card); box-shadow: var(--shadow); font-weight: 600;
+                               outline: 1px solid var(--line); }
+  .tab[aria-selected="true"] small { color: var(--accent); }
+  .tab:focus-visible { outline: 2px solid var(--accent); }
+  .needs { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; }
+  .needs .missing { color: var(--warn); font-weight: 600; }
+  .log { list-style: none; margin: 0; padding: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .log li { padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; }
+  .log .st { min-width: 34px; font-weight: 700; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Face Scan Tester</h1>
+  <div class="settings">
+    <label>API base URL <input id="baseUrl" type="url" size="28"></label>
+    <label>X-API-Key <input id="apiKey" type="password" size="22" autocomplete="off"></label>
+    <label class="inline"><input id="rememberKey" type="checkbox"> remember key in this browser</label>
+    <label>user_id <input id="userId" type="text" size="16" placeholder="e.g. alice"></label>
+  </div>
+</header>
+
+<main>
+  <!-- left column: camera -->
+  <section>
+    <div class="card">
+      <h2>Camera</h2>
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <div class="guide"></div>
+        <div class="placeholder" id="placeholder">Camera is off. Click “Start camera”.<br>(Allow camera access when the browser asks.)</div>
+        <div class="countdown hidden" id="countdown"></div>
+        <div class="rec hidden" id="recBadge">● REC</div>
+        <div class="prompt hidden" id="prompt"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <select id="cameraSelect" aria-label="Camera"></select>
+        <button id="btnCamera" class="primary">Start camera</button>
+        <button id="btnCapture" disabled>Capture photo</button>
+        <label class="inline"><input id="photoFile" type="file" accept="image/*" style="max-width:190px"></label>
+      </div>
+      <div class="thumb" id="photoInfo"><span class="muted">No photo yet — capture one or choose a file.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Active liveness scan</h2>
+      <p class="help">The server reveals <strong>one action at a time</strong> (from <code>LIVENESS_CHALLENGE_ACTIONS</code>:
+        blink, turn left/right, smile, look up). For each action the page records a short clip, uploads it, and
+        moves to the next action. After the last one you get a single-use <code>liveness_token</code>.</p>
+      <div class="row">
+        <label>Clip per action
+          <select id="stepSeconds">
+            <option>2</option><option selected>2.5</option><option>3</option><option>4</option>
+          </select>
+        </label>
+        <button id="btnScan" class="primary">Start scan</button>
+        <button id="btnCancel" class="hidden">Cancel</button>
+        <label class="inline"><input id="autoVerify" type="checkbox" checked> verify automatically after a successful scan</label>
+      </div>
+      <div class="row">
+        <span class="muted">Or test recorded clips, one per action:</span>
+        <button id="btnManual">New session</button>
+        <input id="clipFile" type="file" accept="video/*" style="max-width:200px">
+        <button id="btnUploadClip" disabled>Upload as current step</button>
+      </div>
+      <div id="manualInfo" class="muted"></div>
+      <ul class="steps" id="steps"></ul>
+      <div id="tokenBox" class="hidden">
+        <div class="row"><span class="badge ok">token</span><span id="tokenTtl" class="muted"></span></div>
+        <div class="token" id="tokenText"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- right column: actions + results -->
+  <section>
+    <div class="card">
+      <h2>Face API</h2>
+      <p class="help">Uses the captured / chosen photo. Liveness (passive) runs inside these calls unless
+        <code>LIVENESS_MODE=off</code>.</p>
+      <div class="tabs" role="tablist" aria-label="Face API action">
+        <button class="tab" role="tab" id="tab-embed" data-mode="embed" aria-selected="true">Register<small>/embed</small></button>
+        <button class="tab" role="tab" id="tab-verifyN" data-mode="verifyN" aria-selected="false">Verify 1:N<small>who is this?</small></button>
+        <button class="tab" role="tab" id="tab-verify1" data-mode="verify1" aria-selected="false">Verify 1:1<small>is this user_id?</small></button>
+      </div>
+      <div role="tabpanel" aria-labelledby="tab-embed" id="modePanel">
+        <p class="help" id="modeHelp"></p>
+        <p class="needs" id="modeNeeds"></p>
+        <div class="row">
+          <button id="btnRun" class="primary">Run</button>
+          <label class="inline" id="tokenOption"><input id="useToken" type="checkbox" disabled> send liveness_token</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Result</h2>
+      <div id="result"><span class="muted">Run an action to see the result.</span></div>
+      <details>
+        <summary>Raw response</summary>
+        <pre id="raw">—</pre>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>Request log</h2>
+      <ul class="log" id="log"></ul>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // Human hints for every reason the API can return.
+  const HINTS = {
+    no_face: "No face found — face the camera in good light.",
+    multiple_faces: "More than one face — only one person in view.",
+    face_too_small: "Face too small — move closer to the camera.",
+    face_out_of_frame: "Face cut off — center your face in the oval.",
+    too_blurry: "Photo too blurry — hold still, clean the lens, add light.",
+    bad_pose: "Head turned — look straight at the camera.",
+    spoof_detected: "Looks like a photo / screen, not a live person.",
+    liveness_error: "Liveness model could not judge this image — try again.",
+    liveness_failed: "Rejected by liveness (enforce mode).",
+    clip_too_short: "Clip too short — record at least 2 seconds.",
+    face_not_continuous: "Face left the frame during the scan — keep it in view.",
+    face_changed: "Face jumped or changed during the scan.",
+    action_not_detected: "Action not detected — do it more clearly (compare measured vs needed below).",
+    token_invalid_or_expired: "Token expired or already used — run a new scan.",
+    face_mismatch: "Token belongs to a different face.",
+    token_required: "This server requires a liveness_token — run a scan first.",
+    active_liveness_disabled: "Active liveness is disabled on this server.",
+  };
+  const PROMPTS = {
+    blink: "Blink 👁️  — close and open your eyes once",
+    turn_left: "⬅  Turn your head LEFT (about 30°)",
+    turn_right: "Turn your head RIGHT (about 30°)  ➡",
+    smile: "Smile 😁  — a big smile, show your teeth",
+    look_up: "⬆  Look UP — tilt your head back",
+  };
+  const RETURNS = { turn_left: true, turn_right: true, look_up: true }; // end with "back to center"
+  const LABELS = { blink: "blink", turn_left: "turn left", turn_right: "turn right", smile: "smile", look_up: "look up" };
+
+  // ---------- settings (stored only in this browser) ----------
+  const store = {
+    get(k, d = "") { try { return localStorage.getItem("fst." + k) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("fst." + k, v); } catch {} },
+    del(k) { try { localStorage.removeItem("fst." + k); } catch {} },
+  };
+  // The page is opened from Live Server / file://, so the API is elsewhere (it allows any origin
+  // unless CORS_ALLOW_ORIGINS is narrowed).
+  const defaultBase = "http://127.0.0.1:8000";
+  let savedBase = store.get("base", "");
+  if (savedBase === location.origin) savedBase = ""; // an old default pointed at this page's own server
+  $("baseUrl").value = savedBase || defaultBase;
+  $("userId").value = store.get("user", "");
+  $("apiKey").value = store.get("key", "");
+  $("rememberKey").checked = !!store.get("key", "");
+  $("baseUrl").addEventListener("change", (e) => store.set("base", e.target.value.trim()));
+  $("userId").addEventListener("change", (e) => store.set("user", e.target.value.trim()));
+  const saveKey = () => $("rememberKey").checked ? store.set("key", $("apiKey").value) : store.del("key");
+  $("apiKey").addEventListener("change", saveKey);
+  $("rememberKey").addEventListener("change", saveKey);
+
+  // ---------- state ----------
+  let stream = null;
+  let photo = null;        // Blob of the image used for /embed and /verify
+  let token = null;        // { value, expiresAt }
+  let busy = false;
+
+  // ---------- API ----------
+  async function api(method, path, form) {
+    const base = $("baseUrl").value.trim().replace(/\/+$/, "");
+    const url = base + "/api/v1" + path;
+    const t0 = performance.now();
+    let status = 0, data = null;
+    try {
+      const res = await fetch(url, { method, headers: { "X-API-Key": $("apiKey").value }, body: form });
+      status = res.status;
+      if (status === 405 || status === 404 && !res.headers.get("content-type")?.includes("json")) {
+        addLog(method, path, status, Math.round(performance.now() - t0));
+        return { status, ok: false, ms: Math.round(performance.now() - t0), data: {
+          detail: `${base} answered ${status} — that is not the face API. Set "API base URL" to the API ` +
+                  `(default http://127.0.0.1:8000).` } };
+      }
+      const text = await res.text();
+      try { data = JSON.parse(text); } catch { data = { detail: text || res.statusText }; }
+    } catch (err) {
+      data = { detail: `Network error: ${err.message}. Is the API running at ${base}? ` +
+                       `If it is, check CORS_ALLOW_ORIGINS in the API's .env allows ${location.origin} (or is *).` };
+    }
+    const ms = Math.round(performance.now() - t0);
+    addLog(method, path, status, ms);
+    return { status, ok: status >= 200 && status < 300, data, ms };
+  }
+
+  function addLog(method, path, status, ms) {
+    const li = document.createElement("li");
+    const cls = status >= 200 && status < 300 ? "ok" : status ? "bad" : "warn";
+    li.innerHTML = `<span class="st badge ${cls}">${status || "ERR"}</span>` +
+      `<span>${method} ${escapeHtml(path)}</span><span class="muted">${ms} ms · ${new Date().toLocaleTimeString()}</span>`;
+    $("log").prepend(li);
+    while ($("log").children.length > 30) $("log").lastChild.remove();
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // ---------- camera ----------
+  async function listCameras() {
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+      const sel = $("cameraSelect"), current = sel.value;
+      sel.innerHTML = "";
+      devices.forEach((d, i) => {
+        const o = document.createElement("option");
+        o.value = d.deviceId; o.textContent = d.label || `Camera ${i + 1}`;
+        sel.appendChild(o);
+      });
+      if (current) sel.value = current;
+    } catch {}
+  }
+
+  // Plain-language fix for each getUserMedia failure.
+  function cameraHelp(err) {
+    const ua = navigator.userAgent;
+    const embedded = /\bCode\/|Electron/.test(ua);
+    const mac = /Mac OS X/.test(ua);
+    const osStep = mac
+      ? "macOS: System Settings → Privacy & Security → Camera → turn ON your browser, then quit and reopen the browser."
+      : "Check the operating system's camera privacy settings allow this browser.";
+    if (!window.isSecureContext)
+      return `The camera only works on https:// or on localhost / 127.0.0.1. This page is at ${location.origin}.`;
+    if (embedded)
+      return "This looks like VS Code's built-in browser, which has no camera access. Open the page in Chrome, Edge or Safari.";
+    switch (err && err.name) {
+      case "NotAllowedError":
+      case "SecurityError":
+        return "Camera permission is blocked. Click the camera / lock icon in the address bar → Allow camera → reload. " + osStep;
+      case "NotFoundError":
+      case "DevicesNotFoundError":
+        return "No camera found. Connect a webcam (or check it is enabled), then click Start camera again.";
+      case "NotReadableError":
+      case "TrackStartError":
+        return "The camera is busy or blocked by the system. Close Zoom / Teams / FaceTime / other tabs using it. " + osStep;
+      case "OverconstrainedError":
+        return "The selected camera is not available. Pick another camera in the list.";
+      case "AbortError":
+        return "The camera did not start in time. Try again, or pick another camera.";
+      default:
+        return `Camera error: ${err ? err.name + " — " + err.message : "unknown"}. ` + osStep;
+    }
+  }
+
+  function showCameraProblem(err) {
+    const msg = cameraHelp(err);
+    $("placeholder").innerHTML = `<div><strong>Camera not available</strong><br><br>${escapeHtml(msg)}</div>`;
+    $("placeholder").classList.remove("hidden");
+    showError(msg);
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
+      showCameraProblem(null);
+      return;
+    }
+    stopCamera();
+    const deviceId = $("cameraSelect").value;
+    const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const attempts = [
+      deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: "user", ...size },
+      true, // any camera, any size
+    ];
+    let lastErr = null;
+    for (const video of attempts) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+        break;
+      } catch (err) {
+        lastErr = err;
+        // permission / security problems won't be fixed by relaxing constraints
+        if (err.name === "NotAllowedError" || err.name === "SecurityError") break;
+      }
+    }
+    if (!stream) {
+      showCameraProblem(lastErr);
+      return;
+    }
+    $("video").srcObject = stream;
+    try {
+      await $("video").play();
+    } catch (err) {
+      showCameraProblem(err);
+      return;
+    }
+    $("placeholder").classList.add("hidden");
+    $("btnCamera").textContent = "Stop camera";
+    $("btnCapture").disabled = false;
+    listCameras();
+  }
+
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+    $("video").srcObject = null;
+    $("placeholder").innerHTML = "Camera is off. Click “Start camera”.<br>(Allow camera access when the browser asks.)";
+    $("placeholder").classList.remove("hidden");
+    $("btnCamera").textContent = "Start camera";
+    $("btnCapture").disabled = true;
+  }
+
+  function grabFrame() {
+    // Un-mirrored frame, like a real camera photo.
+    const v = $("video");
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0);
+    return new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.92));
+  }
+
+  function setPhoto(blob, label) {
+    photo = blob;
+    const url = URL.createObjectURL(blob);
+    $("photoInfo").innerHTML = `<img src="${url}" alt="photo to send"><span>${escapeHtml(label)} · ${Math.round(blob.size / 1024)} KB</span>`;
+    refreshMode();
+  }
+
+  $("btnCamera").addEventListener("click", () => (stream ? stopCamera() : startCamera()));
+  $("cameraSelect").addEventListener("change", () => stream && startCamera());
+  $("btnCapture").addEventListener("click", async () => setPhoto(await grabFrame(), "captured photo"));
+  $("photoFile").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    if (f) setPhoto(f, f.name);
+  });
+
+  // ---------- face API ----------
+  function needPhoto() {
+    if (!photo) { showError("Capture a photo or choose an image first."); return false; }
+    return true;
+  }
+
+  async function embed() {
+    const userId = $("userId").value.trim();
+    if (!userId) return showError("Enter a user_id to register.");
+    if (!needPhoto()) return;
+    const f = new FormData();
+    f.append("user_id", userId);
+    f.append("file", photo, "photo.jpg");
+    render("embed", await withBusy(() => api("POST", "/embed", f)));
+  }
+
+  async function verify(oneToOne, image = photo) {
+    if (!image) return showError("Capture a photo or choose an image first.");
+    const userId = $("userId").value.trim();
+    if (oneToOne && !userId) return showError("Enter a user_id for 1:1 verify.");
+    const f = new FormData();
+    f.append("file", image, "photo.jpg");
+    if (oneToOne) f.append("user_id", userId);
+    const sendToken = $("useToken").checked && tokenValid();
+    if (sendToken) f.append("liveness_token", token.value);
+    const res = await withBusy(() => api("POST", "/verify", f));
+    if (sendToken) clearToken(); // single use, whatever the result
+    render("verify", res);
+  }
+
+  // ---------- action tabs ----------
+  const MODES = {
+    embed: {
+      run: "Register / update face",
+      help: "Saves this face for the user_id. If the user_id already exists, its face is replaced.",
+      needsUser: true,
+      action: () => embed(),
+    },
+    verifyN: {
+      run: "Verify — who is this?",
+      help: "Searches all registered faces and returns the best match above the threshold.",
+      needsUser: false,
+      action: () => verify(false),
+    },
+    verify1: {
+      run: "Verify — is this the user?",
+      help: "Compares the face with one user_id only. Unknown user_id → 404.",
+      needsUser: true,
+      action: () => verify(true),
+    },
+  };
+  let mode = MODES[store.get("mode")] ? store.get("mode") : "embed";
+
+  function refreshMode() {
+    const m = MODES[mode];
+    document.querySelectorAll(".tab").forEach((t) => {
+      const on = t.dataset.mode === mode;
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+    });
+    $("modePanel").setAttribute("aria-labelledby", `tab-${mode}`);
+    $("btnRun").textContent = m.run;
+    $("modeHelp").textContent = m.help;
+    $("tokenOption").classList.toggle("hidden", mode === "embed");
+    const userId = $("userId").value.trim();
+    const parts = [photo ? "photo ✓" : `<span class="missing">photo — capture or choose one</span>`];
+    if (m.needsUser) parts.push(userId ? `user_id “${escapeHtml(userId)}” ✓` : `<span class="missing">user_id — enter it at the top</span>`);
+    $("modeNeeds").innerHTML = "Needs: " + parts.join(" · ");
+  }
+
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.addEventListener("click", () => { mode = t.dataset.mode; store.set("mode", mode); refreshMode(); });
+    t.addEventListener("keydown", (e) => {
+      const keys = Object.keys(MODES);
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      mode = keys[(keys.indexOf(mode) + step + keys.length) % keys.length];
+      store.set("mode", mode); refreshMode(); $(`tab-${mode}`).focus();
+    });
+  });
+  $("btnRun").addEventListener("click", () => MODES[mode].action());
+  $("userId").addEventListener("input", refreshMode);
+
+  async function withBusy(fn) {
+    busy = true; refreshButtons();
+    try { return await fn(); } finally { busy = false; refreshButtons(); }
+  }
+
+  function refreshButtons() {
+    ["btnRun", "btnScan"].forEach((id) => ($(id).disabled = busy));
+    $("btnUploadClip").disabled = busy || !manual || !$("clipFile").files.length;
+    $("btnManual").disabled = busy;
+  }
+
+  // ---------- token ----------
+  function tokenValid() { return token && Date.now() < token.expiresAt; }
+
+  function setToken(value, ttlSec) {
+    token = { value, expiresAt: Date.now() + ttlSec * 1000 };
+    $("tokenText").textContent = value;
+    $("tokenBox").classList.remove("hidden");
+    $("useToken").disabled = false;
+    $("useToken").checked = true;
+  }
+
+  function clearToken() {
+    token = null;
+    $("tokenBox").classList.add("hidden");
+    $("useToken").checked = false;
+    $("useToken").disabled = true;
+  }
+
+  setInterval(() => {
+    if (!token) return;
+    const left = Math.ceil((token.expiresAt - Date.now()) / 1000);
+    if (left <= 0) { clearToken(); return; }
+    $("tokenTtl").textContent = `single use · expires in ${left}s`;
+  }, 250);
+
+  // ---------- active scan (one action per step) ----------
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let cancelled = false;
+  let plan = [];          // [{action, state}] — only actions revealed so far
+  let total = 0;
+  let manual = null;      // { sessionId, step, action } for uploading recorded clips
+
+  function showSteps(activeIndex = -1) {
+    $("steps").innerHTML = "";
+    for (let i = 0; i < total; i++) {
+      const p = plan[i];
+      const li = document.createElement("li");
+      li.className = p?.state || (i === activeIndex ? "active" : "");
+      const mark = p?.state === "pass" ? " ✓" : p?.state === "fail" ? " ✗" : "";
+      li.textContent = `${i + 1}. ${p ? LABELS[p.action] || p.action : "?"}${mark}`;
+      $("steps").appendChild(li);
+    }
+  }
+
+  function prompt(text) {
+    $("prompt").textContent = text;
+    $("prompt").classList.toggle("hidden", !text);
+  }
+
+  function pickMime() {
+    const types = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
+    return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  }
+
+  // Records one action: ~0.7 s facing the camera (the server's reference frames), then the prompt.
+  async function recordAction(action, seconds, onFrontal) {
+    const mimeType = pickMime();
+    const rec = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : undefined);
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const stopped = new Promise((r) => (rec.onstop = r));
+    rec.start(250);
+    $("recBadge").classList.remove("hidden");
+
+    const neutral = 700, rest = seconds * 1000 - neutral;
+    prompt("Look straight at the camera");
+    await sleep(350);
+    if (onFrontal) onFrontal(await grabFrame());
+    await sleep(neutral - 350);
+    prompt(PROMPTS[action] || action);
+    if (RETURNS[action]) {
+      await sleep(rest * 0.6);
+      prompt("Back to center ⬤");
+      await sleep(rest * 0.4);
+    } else {
+      await sleep(rest);
+    }
+    rec.stop();
+    await stopped;
+    $("recBadge").classList.add("hidden");
+    const type = rec.mimeType || mimeType || "video/webm";
+    return { blob: new Blob(chunks, { type }), name: `step.${type.includes("mp4") ? "mp4" : "webm"}` };
+  }
+
+  async function uploadStep(sessionId, blob, name) {
+    const f = new FormData();
+    f.append("file", blob, name);
+    const res = await api("POST", `/liveness/sessions/${encodeURIComponent(sessionId)}`, f);
+    render("step", res, { clipKB: Math.round(blob.size / 1024) });
+    if (res.ok) {
+      const d = res.data;
+      plan[d.step - 1] = { action: d.action, state: d.passed ? "pass" : "fail" };
+      if (!d.completed && d.next_action) {
+        if (d.next_step - 1 === d.step - 1 && !d.passed) plan[d.step - 1] = { action: d.action, state: "" }; // retry
+        else plan[d.next_step - 1] = { action: d.next_action, state: "" };
+      }
+      if (d.completed && d.is_live && d.liveness_token) setToken(d.liveness_token, d.token_expires_in || 60);
+      showSteps(d.completed ? -1 : d.next_step - 1);
+    }
+    return res;
+  }
+
+  async function startSession() {
+    const s = await api("POST", "/liveness/sessions");
+    if (!s.ok) { render("session", s); return null; }
+    total = s.data.total_steps;
+    plan = [{ action: s.data.action, state: "" }];
+    showSteps(0);
+    return s.data;
+  }
+
+  async function runScan() {
+    if (!stream) await startCamera();
+    if (!stream) return;
+    if (!window.MediaRecorder) return showError("This browser cannot record video (MediaRecorder missing).");
+
+    busy = true; cancelled = false; refreshButtons(); clearToken();
+    $("btnCancel").classList.remove("hidden");
+    let frontal = null;
+    try {
+      const session = await startSession();
+      if (!session) return;
+      const seconds = Math.min(Number($("stepSeconds").value), session.clip_max_sec - 0.2);
+
+      prompt("Get ready — face the camera");
+      for (const n of [3, 2, 1]) {
+        $("countdown").textContent = n; $("countdown").classList.remove("hidden");
+        await sleep(800);
+      }
+      $("countdown").classList.add("hidden");
+
+      let action = session.action;
+      while (!cancelled) {
+        const clipRec = await recordAction(action, seconds, frontal ? null : (f) => (frontal = f));
+        prompt("Checking…");
+        const res = await uploadStep(session.session_id, clipRec.blob, clipRec.name);
+        if (!res.ok) break;
+        const d = res.data;
+        if (d.completed) {
+          prompt(d.is_live ? "Done ✓" : "Scan failed");
+          await sleep(900);
+          if (d.is_live && $("autoVerify").checked && frontal) {
+            setPhoto(frontal, "frame from scan");
+            busy = false;
+            await verify(!!$("userId").value.trim(), frontal);
+          }
+          break;
+        }
+        prompt(d.passed ? "✓ Good" : `✗ Not detected — try again (${d.attempts_left} left)`);
+        await sleep(d.passed ? 600 : 1400);
+        action = d.next_action;
+      }
+    } finally {
+      prompt(""); $("countdown").classList.add("hidden"); $("recBadge").classList.add("hidden");
+      $("btnCancel").classList.add("hidden");
+      busy = false; refreshButtons();
+    }
+  }
+
+  $("btnScan").addEventListener("click", runScan);
+  $("btnCancel").addEventListener("click", () => (cancelled = true));
+
+  // Recorded clips: start a session, then upload one clip per revealed action.
+  function showManual() {
+    $("manualInfo").textContent = manual
+      ? `Session ready — upload a clip of: ${LABELS[manual.action] || manual.action} (step ${manual.step}/${total})`
+      : "";
+    refreshButtons();
+  }
+  $("btnManual").addEventListener("click", async () => {
+    await withBusy(async () => {
+      clearToken();
+      const s = await startSession();
+      manual = s ? { sessionId: s.session_id, step: 1, action: s.action } : null;
+    });
+    showManual();
+  });
+  $("clipFile").addEventListener("change", refreshButtons);
+  $("btnUploadClip").addEventListener("click", async () => {
+    const file = $("clipFile").files[0];
+    if (!file || !manual) return;
+    const res = await withBusy(() => uploadStep(manual.sessionId, file, file.name));
+    if (res.ok && !res.data.completed) manual = { ...manual, step: res.data.next_step, action: res.data.next_action };
+    else manual = null;
+    $("clipFile").value = "";
+    showManual();
+  });
+
+  // ---------- rendering ----------
+  function badge(text, cls) { return `<span class="badge ${cls}">${escapeHtml(text)}</span>`; }
+  function fmt(n, d = 3) { return typeof n === "number" ? n.toFixed(d) : "—"; }
+  function hintFor(reason) { return reason && HINTS[reason] ? `<div class="hint">${escapeHtml(HINTS[reason])}</div>` : ""; }
+
+  function livenessBlock(l) {
+    if (!l) return `<dl class="kv"><dt>liveness</dt><dd>${badge("off", "neutral")}</dd></dl>`;
+    return `<dl class="kv">
+      <dt>liveness</dt><dd>${l.is_live ? badge("LIVE", "ok") : badge("NOT LIVE", "bad")} ${badge(l.mode, "neutral")}</dd>
+      <dt>live score</dt><dd>${fmt(l.score, 4)}</dd>
+      <dt>quality</dt><dd>${l.checks?.quality?.passed ? badge("passed", "ok") : badge(l.checks?.quality?.reason || "failed", "warn")}</dd>
+      <dt>reason</dt><dd>${escapeHtml(l.reason ?? "—")}</dd>
+    </dl>${hintFor(l.reason)}`;
+  }
+
+  // Measured vs needed, so a failed step shows how far off it was.
+  function checkRow(c) {
+    if (!c) return "";
+    const ok = c.measured != null && (c.passes_when === "below" ? c.measured < c.needed : c.measured > c.needed);
+    const sign = c.passes_when === "below" ? "&lt;" : "&gt;";
+    return `<dt>measured</dt><dd>${fmt(c.measured, 2)} (need ${sign} ${fmt(c.needed, 2)})
+      ${ok ? badge("enough", "ok") : badge("not enough", "warn")}</dd>`;
+  }
+
+  function render(kind, res, extra = {}) {
+    const d = res.data || {};
+    const shown = { ...d };
+    if (Array.isArray(shown.embedding)) shown.embedding = `[${shown.embedding.length} floats hidden]`;
+    $("raw").textContent = `HTTP ${res.status} · ${res.ms} ms\n` + JSON.stringify(shown, null, 2);
+
+    let html = "";
+    if (!res.ok) {
+      html = `<div class="verdict bad">Error ${res.status || ""}</div>
+        <dl class="kv"><dt>detail</dt><dd>${escapeHtml(d.detail ?? "—")}</dd>
+        ${d.reason ? `<dt>reason</dt><dd>${escapeHtml(d.reason)}</dd>` : ""}</dl>${hintFor(d.reason)}`;
+    } else if (kind === "verify") {
+      const cls = d.match ? "ok" : d.reason ? "warn" : "bad";
+      html = `<div class="verdict ${cls}">${d.match ? "MATCH" : "NO MATCH"}</div>
+        <dl class="kv">
+          <dt>user_id</dt><dd>${escapeHtml(d.user_id ?? "—")}</dd>
+          <dt>similarity</dt><dd>${fmt(d.score)}</dd>
+          <dt>liveness token</dt><dd>${d.liveness_token_verified ? badge("verified", "ok") : badge("not sent", "neutral")}</dd>
+          ${d.reason ? `<dt>reason</dt><dd>${escapeHtml(d.reason)}</dd>` : ""}
+        </dl>${hintFor(d.reason)}${livenessBlock(d.liveness)}`;
+    } else if (kind === "embed") {
+      html = `<div class="verdict ok">${escapeHtml(d.message)}</div>
+        <dl class="kv"><dt>user_id</dt><dd>${escapeHtml(d.user_id)}</dd>
+        <dt>embedding</dt><dd>${(d.embedding || []).length} values</dd></dl>${livenessBlock(d.liveness)}`;
+    } else if (kind === "step") {
+      const head = d.completed
+        ? (d.is_live ? `<div class="verdict ok">LIVE — all ${d.total_steps} actions passed</div>`
+                     : `<div class="verdict bad">Scan failed</div>`)
+        : `<div class="verdict ${d.passed ? "ok" : "warn"}">Step ${d.step}/${d.total_steps}: ${escapeHtml(LABELS[d.action] || d.action)} ${d.passed ? "✓" : "✗"}</div>`;
+      html = `${head}
+        <dl class="kv">
+          <dt>action</dt><dd>${escapeHtml(LABELS[d.action] || d.action)} ${d.passed ? badge("passed", "ok") : badge("failed", "bad")}
+            ${d.at_ms != null ? `<span class="muted">@ ${d.at_ms} ms</span>` : ""}</dd>
+          ${checkRow(d.check)}
+          <dt>anti-spoof</dt><dd>${fmt(d.score, 4)}</dd>
+          <dt>frames</dt><dd>${d.frames_analyzed}${extra.clipKB ? ` · clip ${extra.clipKB} KB` : ""}</dd>
+          ${d.completed ? "" : `<dt>next</dt><dd>${escapeHtml(LABELS[d.next_action] || d.next_action)} (step ${d.next_step}) · ${d.attempts_left} tries</dd>`}
+          ${d.completed ? `<dt>token</dt><dd>${d.liveness_token ? badge(`issued · ${d.token_expires_in}s`, "ok") : badge("none", "neutral")}</dd>` : ""}
+          ${d.reason ? `<dt>reason</dt><dd>${escapeHtml(d.reason)}</dd>` : ""}
+        </dl>${hintFor(d.reason)}`;
+    }
+    $("result").innerHTML = html + `<div class="muted">HTTP ${res.status} · ${res.ms} ms</div>`;
+  }
+
+  function showError(msg) {
+    $("result").innerHTML = `<div class="verdict warn">Check input</div><div class="hint">${escapeHtml(msg)}</div>`;
+  }
+
+  listCameras();
+  refreshMode();
+  refreshButtons();
+})();
+</script>
+</body>
+</html>

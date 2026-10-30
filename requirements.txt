@@ -1,22 +1,29 @@
-fastapi
-uvicorn
+fastapi==0.162.0
+uvicorn==0.54.0
 
-numpy
-opencv-python
+numpy==2.4.6
+opencv-python==5.0.0.93
 
-insightface
-onnxruntime
+insightface==2.1
+onnxruntime==1.31.1
+# insightface uses SimilarityTransform.estimate(), deprecated in 0.26 (FutureWarning per face)
+scikit-image==0.25.2
+# required by scikit-image (pinned so it can't float)
+scipy==1.17.1
 
-faiss-cpu
+faiss-cpu==1.15.1
 
-pymysql
-SQLAlchemy
-alembic
+pymysql==1.2.3
+SQLAlchemy==2.1.6
+alembic==1.20.1
 
-pydantic-settings
-python-multipart
-python-dotenv
+pydantic-settings==2.16.1
+python-multipart==0.0.32
+python-dotenv==1.2.4
+
+# liveness sessions in Redis (LIVENESS_SESSION_STORE=redis)
+redis==6.4.0
 
 # dev / tests
-pytest
-httpx
+pytest==9.2.0
+httpx==0.28.1
