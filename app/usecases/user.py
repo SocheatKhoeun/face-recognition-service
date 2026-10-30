@@ -30,7 +30,8 @@ class FaceService:
         threshold: float,
         liveness: Optional[LivenessChecker] = None,  # None = LIVENESS_MODE off
         tokens: Optional[ActiveLivenessService] = None,  # None = active liveness disabled
-        require_token: bool = False,
+        require_token_verify: bool = False,
+        require_token_embed: bool = False,
     ):
         self.users = users
         self.index = index
@@ -38,7 +39,8 @@ class FaceService:
         self.threshold = threshold
         self.liveness = liveness
         self.tokens = tokens
-        self.require_token = require_token
+        self.require_token_verify = require_token_verify
+        self.require_token_embed = require_token_embed
 
     def _analyze(self, image_bytes: bytes) -> Tuple[np.ndarray, Optional[LivenessResult]]:
         """Embedding of the best face, plus the liveness result when liveness is on."""
@@ -53,14 +55,14 @@ class FaceService:
             raise NoFaceDetected()
         return analyzed.faces[0].embedding, self.liveness.check(analyzed.image, analyzed.faces)
 
-    def _check_token(self, token: Optional[str], emb: np.ndarray) -> Optional[bool]:
+    def _check_token(self, token: Optional[str], emb: np.ndarray, required: bool) -> Optional[bool]:
         """True if a valid active-liveness token was given for this face; None if none given."""
         if token:
             if self.tokens is None:
                 raise InvalidLivenessToken(reason="active_liveness_disabled")
             self.tokens.consume_token(token, emb)
             return True
-        if self.require_token:
+        if required:
             raise InvalidLivenessToken(reason="token_required")
         return None
 
@@ -68,8 +70,12 @@ class FaceService:
     def _rejected(liveness: Optional[LivenessResult]) -> bool:
         return liveness is not None and liveness.mode == "enforce" and not liveness.is_live
 
-    def register(self, user_id: str, image_bytes: bytes) -> RegisterResponse:
+    def register(
+        self, user_id: str, image_bytes: bytes, liveness_token: Optional[str] = None
+    ) -> RegisterResponse:
         emb, liveness = self._analyze(image_bytes)
+        # checked before anything is saved: a bad token never registers a face
+        token_verified = self._check_token(liveness_token, emb, self.require_token_embed)
         if self._rejected(liveness):
             if liveness.reason in QUALITY_REASONS:
                 raise PoorImageQuality(reason=liveness.reason)
@@ -89,7 +95,11 @@ class FaceService:
             message = "User registered"
 
         return RegisterResponse(
-            message=message, user_id=user_id, embedding=emb.tolist(), liveness=liveness
+            message=message,
+            user_id=user_id,
+            embedding=emb.tolist(),
+            liveness=liveness,
+            liveness_token_verified=token_verified,
         )
 
     def verify(
@@ -105,7 +115,7 @@ class FaceService:
             raise NoUsersRegistered()
 
         emb, liveness = self._analyze(image_bytes)
-        token_verified = self._check_token(liveness_token, emb)
+        token_verified = self._check_token(liveness_token, emb, self.require_token_verify)
         if self._rejected(liveness):
             return self._liveness_rejected(liveness)
 
@@ -128,7 +138,7 @@ class FaceService:
             raise UserNotFound()
 
         emb, liveness = self._analyze(image_bytes)
-        token_verified = self._check_token(liveness_token, emb)
+        token_verified = self._check_token(liveness_token, emb, self.require_token_verify)
         if self._rejected(liveness):
             return self._liveness_rejected(liveness)
 

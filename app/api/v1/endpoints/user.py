@@ -13,9 +13,10 @@ router = APIRouter(tags=["face"])
 async def register(
     user_id: str = Form(...),
     file: UploadFile = File(...),
+    liveness_token: Optional[str] = Form(None),
     service: FaceService = Depends(get_face_service),
 ):
-    return service.register(user_id, await file.read())
+    return service.register(user_id, await file.read(), liveness_token)
 
 
 @router.post("/verify", response_model=VerifyResponse)

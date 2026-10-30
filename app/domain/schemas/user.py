@@ -30,6 +30,7 @@ class RegisterResponse(BaseModel):
     user_id: str
     embedding: List[float]
     liveness: Optional[LivenessResult] = None  # null when LIVENESS_MODE=off
+    liveness_token_verified: Optional[bool] = None  # true when a valid liveness_token was sent
 
 
 class VerifyResponse(BaseModel):

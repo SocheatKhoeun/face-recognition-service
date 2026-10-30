@@ -434,7 +434,11 @@
     const f = new FormData();
     f.append("user_id", userId);
     f.append("file", photo, "photo.jpg");
-    render("embed", await withBusy(() => api("POST", "/embed", f)));
+    const sendToken = $("useToken").checked && tokenValid();
+    if (sendToken) f.append("liveness_token", token.value);
+    const res = await withBusy(() => api("POST", "/embed", f));
+    if (sendToken) clearToken(); // single use, whatever the result
+    render("embed", res);
   }
 
   async function verify(oneToOne, image = photo) {
@@ -484,7 +488,6 @@
     $("modePanel").setAttribute("aria-labelledby", `tab-${mode}`);
     $("btnRun").textContent = m.run;
     $("modeHelp").textContent = m.help;
-    $("tokenOption").classList.toggle("hidden", mode === "embed");
     const userId = $("userId").value.trim();
     const parts = [photo ? "photo ✓" : `<span class="missing">photo — capture or choose one</span>`];
     if (m.needsUser) parts.push(userId ? `user_id “${escapeHtml(userId)}” ✓` : `<span class="missing">user_id — enter it at the top</span>`);
@@ -750,7 +753,8 @@
     } else if (kind === "embed") {
       html = `<div class="verdict ok">${escapeHtml(d.message)}</div>
         <dl class="kv"><dt>user_id</dt><dd>${escapeHtml(d.user_id)}</dd>
-        <dt>embedding</dt><dd>${(d.embedding || []).length} values</dd></dl>${livenessBlock(d.liveness)}`;
+        <dt>embedding</dt><dd>${(d.embedding || []).length} values</dd>
+        <dt>liveness token</dt><dd>${d.liveness_token_verified ? badge("verified", "ok") : badge("not sent", "neutral")}</dd></dl>${livenessBlock(d.liveness)}`;
     } else if (kind === "step") {
       const head = d.completed
         ? (d.is_live ? `<div class="verdict ok">LIVE — all ${d.total_steps} actions passed</div>`

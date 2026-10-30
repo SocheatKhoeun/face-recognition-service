@@ -55,8 +55,9 @@ class Settings(BaseSettings):
     LIVENESS_LOOK_UP: float = 0.1  # nose moves this much closer to the eye line
     LIVENESS_SMILE: float = 1.1  # mouth this many times its starting width
     LIVENESS_VIDEO_MIRRORED: bool = False  # set true if the client uploads selfie video mirrored
-    # true = /verify only succeeds with a valid liveness_token from an active session
-    LIVENESS_REQUIRE_TOKEN: bool = False
+    # true = the endpoint only succeeds with a valid liveness_token from an active scan
+    LIVENESS_REQUIRE_TOKEN_EMBED: bool = False
+    LIVENESS_REQUIRE_TOKEN_VERIFY: bool = False
 
     # API auth
     API_KEY: str

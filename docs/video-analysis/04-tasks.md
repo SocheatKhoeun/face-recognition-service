@@ -391,10 +391,11 @@ where noted.
   photo clips were tested).
 
 ### L-007 Replay and injection protection — M 🟡 Mostly done
-- `/verify` accepts `liveness_token`; `LIVENESS_REQUIRE_TOKEN=true` makes it mandatory.
+- `/verify` and `/embed` accept `liveness_token`; `LIVENESS_REQUIRE_TOKEN_VERIFY` / `_EMBED` make it mandatory.
 - Token bound to session + face embedding; nonce stored in Redis to block reuse; rate limit
   failed liveness attempts per user.
-- Done: `liveness_token` on `/verify`, `LIVENESS_REQUIRE_TOKEN`, single-use tokens bound to the
+- Done: `liveness_token` on `/verify` **and `/embed`**, `LIVENESS_REQUIRE_TOKEN_VERIFY` /
+  `LIVENESS_REQUIRE_TOKEN_EMBED`, single-use tokens bound to the
   face, sessions in memory or Redis (`LIVENESS_SESSION_STORE`). **Not done:** rate limit of failed
   attempts.
 

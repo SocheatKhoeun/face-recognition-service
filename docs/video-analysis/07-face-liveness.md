@@ -177,7 +177,8 @@ tests/conftest.py                            # FakeLivenessDetector
 | `LIVENESS_LOOK_UP` | `0.1` | Nose moves this much toward the eye line |
 | `LIVENESS_SMILE` | `1.1` | Mouth this many times its starting width |
 | `LIVENESS_VIDEO_MIRRORED` | `false` | Set if the app uploads the selfie video mirrored |
-| `LIVENESS_REQUIRE_TOKEN` | `false` | v2: require `liveness_token` on `/verify` |
+| `LIVENESS_REQUIRE_TOKEN_EMBED` | `false` | v2: require `liveness_token` on `/embed` |
+| `LIVENESS_REQUIRE_TOKEN_VERIFY` | `false` | v2: require `liveness_token` on `/verify` |
 
 ## Limits
 

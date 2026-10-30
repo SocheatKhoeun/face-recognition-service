@@ -94,8 +94,8 @@ curl -X POST http://127.0.0.1:8000/api/v1/verify -H "X-API-Key: $API_KEY" \
 ```
 
 Actions: `LIVENESS_CHALLENGE_ACTIONS=blink,turn_left,turn_right,smile,look_up` (random order;
-`LIVENESS_CHALLENGE_COUNT=0` = all). `LIVENESS_REQUIRE_TOKEN=true` makes the token mandatory on
-`/verify` (401 without it). Test page: `tools/face-scan-tester.html`.
+`LIVENESS_CHALLENGE_COUNT=0` = all). `LIVENESS_REQUIRE_TOKEN_EMBED=true` / `LIVENESS_REQUIRE_TOKEN_VERIFY=true` make the token mandatory on
+`/embed` / `/verify` (401 without it). Test page: `tools/face-scan-tester.html`.
 
 ## Tests
 
@@ -114,3 +114,5 @@ No `.env` or database needed — tests use fakes.
 
 - [Video analysis + liveness design and tasks](docs/video-analysis/README.md)
 - [UAT test cases and sign-off](docs/video-analysis/08-uat.md)
+- [Mobile integration guide](docs/integration/mobile-integration.md)
+- [Service integration guide](docs/integration/service-integration.md)
