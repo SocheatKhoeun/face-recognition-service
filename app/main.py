@@ -40,7 +40,27 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Face Service", lifespan=lifespan)
+_docs = settings.API_DOCS_ENABLED
+app = FastAPI(
+    title="Face & Liveness API",
+    version="1.0.0",
+    description=(
+        "Face registration and verification with liveness (anti-spoofing).\n\n"
+        "All endpoints need the `X-API-Key` header — use **Authorize** to set it."
+    ),
+    openapi_tags=[
+        {"name": "Face", "description": "Register and verify faces. Passive liveness runs on every call."},
+        {
+            "name": "Liveness",
+            "description": "Active liveness scan: one action per step, ends with a single-use "
+            "`liveness_token` for `/embed` and `/verify`.",
+        },
+    ],
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+    lifespan=lifespan,
+)
 if settings.cors_allow_origins:
     app.add_middleware(
         CORSMiddleware,

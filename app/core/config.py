@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API: "*" = any origin (safe enough: auth is the X-API-Key
     # header, not cookies); or a comma-separated list; empty = no CORS headers.
     CORS_ALLOW_ORIGINS: str = "*"
+    # Swagger UI (/docs), ReDoc (/redoc) and /openapi.json; false hides all three
+    API_DOCS_ENABLED: bool = True
 
     # Redis — only for LIVENESS_SESSION_STORE=redis
     REDIS_URL: str = "redis://localhost:6379/0"

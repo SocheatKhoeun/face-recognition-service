@@ -35,7 +35,7 @@ Mobile teams: see [mobile-integration.md](mobile-integration.md).
 | Request format | `multipart/form-data` (files + form fields) |
 | Response format | JSON |
 | Errors | `{"detail": "<text>", "reason": "<code, when available>"}` |
-| API docs | `GET /docs` (Swagger UI), `GET /openapi.json` |
+| API docs | `GET /docs` (Swagger UI), `/redoc`, `/openapi.json`; hidden when `API_DOCS_ENABLED=false` |
 
 ### `user_id` rules
 
@@ -266,7 +266,7 @@ async function verifyFace(userId, photoBuffer, token) {
 | Timeouts | `/verify`, `/embed`: ~0.1–0.3 s; set 10 s. Scan step: ~0.5–2 s; set 20 s. |
 | Retries | Safe to retry `/verify`. **Don't auto-retry a scan step after a timeout**: the step may have been counted. Start a new session if unsure. Never retry with the same `liveness_token` (it's single use). |
 | Several face-service instances | Scan sessions are kept in memory by default. With more than one instance, set `LIVENESS_SESSION_STORE=redis` (+ `REDIS_URL`), or route a session's calls to the same instance. |
-| Startup | Models load at startup (a few seconds, and the first start downloads them). Wait until `/docs` answers before sending traffic. |
+| Startup | Models load at startup (a few seconds, and the first start downloads them). Wait until the service answers before sending traffic. |
 | Embeddings | Treat `/embed`'s `embedding` as biometric data. Don't log it, store it, or return it to clients. |
 | Logging | Don't log photos, clips or tokens. Log `user_id`, `match`, `score`, `liveness.reason`. |
 | Privacy | Face data is biometric personal data. Get consent and follow your retention rules. |

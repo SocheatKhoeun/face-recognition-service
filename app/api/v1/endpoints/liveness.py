@@ -9,7 +9,7 @@ from app.core.exceptions import ClipTooLarge
 from app.domain.schemas.liveness import LivenessSessionResponse, LivenessStepResult
 from app.usecases.active_liveness import ActiveLivenessService
 
-router = APIRouter(prefix="/liveness", tags=["liveness"])
+router = APIRouter(prefix="/liveness", tags=["Liveness"])
 
 _READ_CHUNK = 1024 * 1024
 
@@ -25,7 +25,7 @@ def _suffix(head: bytes) -> str:
     "/sessions",
     response_model=LivenessSessionResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Start an active liveness check",
+    summary="Start a liveness scan",
 )
 def create_session(service: ActiveLivenessService = Depends(get_active_liveness)):
     """Starts a session and reveals only the **first** action. Record a short selfie clip
@@ -37,7 +37,7 @@ def create_session(service: ActiveLivenessService = Depends(get_active_liveness)
 @router.post(
     "/sessions/{session_id}",
     response_model=LivenessStepResult,
-    summary="Upload the clip for the current action",
+    summary="Check one scan step",
 )
 async def submit_clip(
     session_id: str,
