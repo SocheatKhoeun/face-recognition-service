@@ -2,7 +2,7 @@
 
 Flow: create_session() reveals only the first action → client records a short clip of it →
 submit_step() checks it and reveals the next action → … → after the last step a single-use
-liveness token is issued → /verify consumes it with consume_token().
+liveness token is issued → /api/v2/embed or /api/v2/verify spends it with redeem_token().
 
 Only the current action is ever revealed, so a client can't prepare the whole sequence.
 """
@@ -474,12 +474,10 @@ class ActiveLivenessService:
 
     # -- tokens --
 
-    def consume_token(self, token: str, embedding: np.ndarray) -> None:
-        """Validate a liveness token for the face in a /verify image. Single use: a token is
-        spent on the first attempt, even when the face does not match."""
+    def redeem_token(self, token: str) -> np.ndarray:
+        """Spend a liveness token and return the embedding of the face that passed the scan.
+        Single use: a second call with the same token fails."""
         data = self.store.pop(f"token:{token}")
         if data is None:
             raise InvalidLivenessToken(reason="token_invalid_or_expired")
-        stored = np.asarray(data["embedding"], dtype="float32")
-        if float(np.dot(stored, embedding)) < self.face_match_threshold:
-            raise InvalidLivenessToken(reason="face_mismatch")
+        return np.asarray(data["embedding"], dtype="float32")

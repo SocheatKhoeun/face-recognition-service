@@ -356,20 +356,10 @@ def finished_token(store, detector):
 def test_token_is_single_use(store, liveness_detector):
     svc, token = finished_token(store, liveness_detector)
 
-    svc.consume_token(token, EMB)
+    assert np.allclose(svc.redeem_token(token), EMB)  # the scanned face
     with pytest.raises(InvalidLivenessToken) as e:
-        svc.consume_token(token, EMB)
+        svc.redeem_token(token)
     assert e.value.reason == "token_invalid_or_expired"
-
-
-def test_token_for_another_face_is_rejected_and_spent(store, liveness_detector):
-    svc, token = finished_token(store, liveness_detector)
-
-    with pytest.raises(InvalidLivenessToken) as e:
-        svc.consume_token(token, OTHER)
-    assert e.value.reason == "face_mismatch"
-    with pytest.raises(InvalidLivenessToken):
-        svc.consume_token(token, EMB)
 
 
 # --- session store ----------------------------------------------------------------

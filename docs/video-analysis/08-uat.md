@@ -107,10 +107,11 @@ development aims at them.
 | UAT-R2-04 | Printed photo attack | Low live score in `liveness`; request **not blocked** (`report` mode) | | |
 | UAT-R2-05 | Phone / monitor screen attack | Low live score in `liveness`; request not blocked | | |
 | UAT-R2-06 | Bad photo quality (blurry, two faces, face too small) | `liveness` gives a clear `reason` | | |
-| UAT-R2-06a | Active scan — real user follows the challenge | `is_live: true`, token returned; `/verify` with token → `liveness_token_verified: true` | | |
+| UAT-R2-06a | Active scan — real user follows the challenge | `is_live: true`, token returned; `/api/v2/verify` with token (no photo) → `match: true`, `liveness_token_verified: true` | | |
 | UAT-R2-06b | Active scan — does the actions in the wrong order / doesn't move | `challenge_not_completed`, no token | | |
 | UAT-R2-06c | Active scan — replays a recorded video of the user | Fails (challenge differs each time) | | **Critical if it passes** |
-| UAT-R2-06d | Token reused, or used with another person's photo | 401 (`token_invalid_or_expired` / `face_mismatch`) | | **Critical if accepted** |
+| UAT-R2-06d | Token reused on `/api/v2/verify` or `/api/v2/embed` | 401 (`token_invalid_or_expired`) | | **Critical if accepted** |
+| UAT-R2-06h | Register with a token: `/api/v2/embed` `user_id=uat_user_c` + token, no photo | 200, `"User registered"`; a later v2 scan of the same person verifies 1:1 as `uat_user_c` | | |
 | UAT-R2-06f | Smile and look up steps | Detected for normal smiles / head tilts; `check` numbers recorded for tuning | | |
 | UAT-R2-06g | Different person takes over in a later step | Session ends with `face_changed` | | **Critical if it passes** |
 | UAT-R2-06e | Turn left / right on iOS and Android front camera | Directions detected correctly (else set `LIVENESS_VIDEO_MIRRORED`) | | |

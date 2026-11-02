@@ -88,14 +88,17 @@ curl -X POST http://127.0.0.1:8000/api/v1/liveness/sessions -H "X-API-Key: $API_
 curl -X POST http://127.0.0.1:8000/api/v1/liveness/sessions/$SESSION_ID -H "X-API-Key: $API_KEY" \
      -F file=@step.mp4   # → {"passed": true, "next_action": "look_up", ...}; repeat until "completed": true
 #    the last step returns {"is_live": true, "liveness_token": "..."}
-# 3. verify with the token (single use, 60 s)
-curl -X POST http://127.0.0.1:8000/api/v1/verify -H "X-API-Key: $API_KEY" \
-     -F user_id=alice -F liveness_token=$TOKEN -F file=@photo.jpg
+# 3. v2: register or verify with the token — no photo (single use, 60 s)
+curl -X POST http://127.0.0.1:8000/api/v2/embed -H "X-API-Key: $API_KEY" \
+     -F user_id=alice -F liveness_token=$TOKEN
+curl -X POST http://127.0.0.1:8000/api/v2/verify -H "X-API-Key: $API_KEY" \
+     -F user_id=alice -F liveness_token=$TOKEN      # omit user_id for 1:N
 ```
 
 Actions: `LIVENESS_CHALLENGE_ACTIONS=blink,turn_left,turn_right,smile,look_up` (random order;
-`LIVENESS_CHALLENGE_COUNT=0` = all). `LIVENESS_REQUIRE_TOKEN_EMBED=true` / `LIVENESS_REQUIRE_TOKEN_VERIFY=true` make the token mandatory on
-`/embed` / `/verify` (401 without it). Test page: `tools/face-scan-tester.html`.
+`LIVENESS_CHALLENGE_COUNT=0` = all). v1 `/api/v1/embed` and `/api/v1/verify` take a photo and no
+token; v2 `/api/v2/embed` and `/api/v2/verify` take the token and no photo.
+Test page: `tools/face-scan-tester.html`.
 
 ## Tests
 

@@ -45,7 +45,7 @@ async def submit_clip(
     service: ActiveLivenessService = Depends(get_active_liveness),
 ):
     """Checks the current action. Passed → `next_action` (or, after the last step,
-    `liveness_token` for `POST /verify`). Failed → the same action again while
+    `liveness_token` for `/api/v2/embed` / `/api/v2/verify`). Failed → the same action again while
     `attempts_left` > 0; otherwise the session ends (`completed: true`, `is_live: false`)."""
     max_bytes = settings.LIVENESS_CLIP_MAX_MB * 1024 * 1024
     first = await file.read(_READ_CHUNK)

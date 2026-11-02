@@ -30,7 +30,7 @@ class RegisterResponse(BaseModel):
     user_id: str
     embedding: List[float]
     liveness: Optional[LivenessResult] = None  # null when LIVENESS_MODE=off
-    liveness_token_verified: Optional[bool] = None  # true when a valid liveness_token was sent
+    liveness_token_verified: Optional[bool] = None  # v2: true (face from a liveness scan); v1: null
 
 
 class VerifyResponse(BaseModel):
@@ -39,4 +39,4 @@ class VerifyResponse(BaseModel):
     match: bool
     liveness: Optional[LivenessResult] = None  # null when LIVENESS_MODE=off
     reason: Optional[str] = None  # "liveness_failed" when enforce mode rejects the face
-    liveness_token_verified: Optional[bool] = None  # true when a valid liveness_token was sent
+    liveness_token_verified: Optional[bool] = None  # v2: true (face from a liveness scan); v1: null

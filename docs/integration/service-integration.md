@@ -15,6 +15,7 @@ Mobile teams: see [mobile-integration.md](mobile-integration.md).
  (user session)        │ - knows the logged-in user   │                 /api/v1/embed
                        │ - adds the API key           │                 /api/v1/verify
                        │ - decides accept / reject    │                 /api/v1/liveness/…
+                       │                              │                 /api/v2/embed, /api/v2/verify
                        └──────────────────────────────┘
 ```
 
@@ -30,7 +31,7 @@ Mobile teams: see [mobile-integration.md](mobile-integration.md).
 
 | Item | Value |
 |---|---|
-| Base URL | `http(s)://<face-service-host>:8000/api/v1` |
+| Base URL | `http(s)://<face-service-host>:8000/api/v1` (photo) and `/api/v2` (liveness token, no photo) |
 | Auth | Header `X-API-Key: <secret>` on **every** request (missing or wrong → 401) |
 | Request format | `multipart/form-data` (files + form fields) |
 | Response format | JSON |
@@ -47,13 +48,19 @@ Mobile teams: see [mobile-integration.md](mobile-integration.md).
 
 ## 3. API reference
 
-### 3.1 `POST /embed` — register or update a face
+Two versions with the same paths:
+
+| | Face comes from | Fields |
+|---|---|---|
+| **v1** `/api/v1/embed`, `/api/v1/verify` | an uploaded photo | `file` (+ `user_id`) — no liveness token |
+| **v2** `/api/v2/embed`, `/api/v2/verify` | a passed active liveness scan (§3.3–3.4) | `liveness_token` (+ `user_id`) — no photo |
+
+### 3.1 `POST /api/v1/embed` — register or update a face from a photo
 
 | Field | Type | Required |
 |---|---|---|
 | `user_id` | form | ✅ |
 | `file` | image (JPEG/PNG) | ✅ |
-| `liveness_token` | form | optional (required if `LIVENESS_REQUIRE_TOKEN_EMBED=true`) |
 
 ```json
 200 {
@@ -61,20 +68,29 @@ Mobile teams: see [mobile-integration.md](mobile-integration.md).
   "user_id": "u_123",
   "embedding": [0.012, ...],                // 512 floats — do NOT forward to clients
   "liveness": { ...passive liveness, see 3.5... },
-  "liveness_token_verified": true           // null = no token sent
+  "liveness_token_verified": null           // always null in v1
 }
 ```
 
-The token is checked **before** anything is saved: an invalid or other person's token means
-the face is not registered.
+### 3.1b `POST /api/v2/embed` — register or update a face from a liveness scan (no photo)
 
-### 3.2 `POST /verify` — verify a face
+| Field | Type | Required |
+|---|---|---|
+| `user_id` | form | ✅ |
+| `liveness_token` | form | ✅ |
+
+Saves the face captured during the liveness scan (the best frontal frame of the first step),
+so the client doesn't upload a separate photo. Same path and response as v1 `/embed`, but no `file`;
+`liveness: null` and `liveness_token_verified: true`. The token is single use; an invalid,
+expired or already-used token returns `401` (`reason: token_invalid_or_expired`) and nothing
+is saved. Needs `LIVENESS_ACTIVE_ENABLED=true` (otherwise `401`, `reason: active_liveness_disabled`).
+
+### 3.2 `POST /api/v1/verify` — verify a face from a photo
 
 | Field | Type | Required |
 |---|---|---|
 | `file` | image | ✅ always |
 | `user_id` | form | optional. Set = **1:1** ("is this u_123?"); omitted = **1:N** ("who is this?") |
-| `liveness_token` | form | optional (required if `LIVENESS_REQUIRE_TOKEN_VERIFY=true`) |
 
 ```json
 200 {
@@ -83,9 +99,22 @@ the face is not registered.
   "match": true,
   "liveness": { ... },                      // passive liveness of this photo
   "reason": null,                           // "liveness_failed" in enforce mode
-  "liveness_token_verified": true           // null = no token sent
+  "liveness_token_verified": null           // always null in v1
 }
 ```
+
+### 3.2b `POST /api/v2/verify` — verify a face from a liveness scan (no photo)
+
+| Field | Type | Required |
+|---|---|---|
+| `liveness_token` | form | ✅ |
+| `user_id` | form | optional: set for 1:1, omit for 1:N |
+
+Matches the face captured during the liveness scan. Same path and response as v1 `/verify`, but no `file`;
+`liveness: null` and `liveness_token_verified: true`. The token is single use and is spent
+even when the face doesn't match. Unknown `user_id` (`404`) or no registered users (`400`)
+are checked first and do **not** spend the token. Invalid / expired / used token → `401`
+(`reason: token_invalid_or_expired`).
 
 ### 3.3 `POST /liveness/sessions` — start an active liveness scan
 
@@ -118,7 +147,7 @@ After the last step: `"completed": true, "is_live": true, "liveness_token": "…
 A failed step returns the same action again while `attempts_left > 0`. After that the session
 ends with `completed: true, is_live: false`.
 
-### 3.5 Passive liveness object (in `/embed` and `/verify`)
+### 3.5 Passive liveness object (in v1 `/embed` and `/verify`)
 
 ```json
 "liveness": {
@@ -141,13 +170,12 @@ ends with `completed: true, is_live: false`.
 | 400 | `No users found` | 1:N verify while nobody is registered |
 | 400 | `Clip could not be decoded` | Bad video file (does not use up a scan attempt) |
 | 401 | `Invalid or missing API key` | Wrong `X-API-Key` |
-| 401 | reason `token_invalid_or_expired` | Liveness token unknown, expired (60 s) or already used |
-| 401 | reason `face_mismatch` | Token belongs to a different face (the token is spent) |
-| 401 | reason `token_required` | `LIVENESS_REQUIRE_TOKEN_EMBED` / `_VERIFY` is `true` and no token sent |
+| 401 | reason `token_invalid_or_expired` | v2: liveness token unknown, expired (60 s) or already used |
+| 401 | reason `active_liveness_disabled` | v2: the server runs `LIVENESS_ACTIVE_ENABLED=false` |
 | 404 | `User not found` | 1:1 verify with an unknown `user_id` |
 | 404 | `Liveness session not found…` | Session expired (180 s), finished, or unknown |
 | 413 | `Clip is too large` | Clip above the size limit |
-| 422 | reason e.g. `spoof_detected`, `too_blurry` | Only in `enforce` mode: `/embed` rejected |
+| 422 | reason e.g. `spoof_detected`, `too_blurry` | Only in `enforce` mode: v1 `/embed` rejected |
 | 422 | `detail` is a list | Missing / invalid form field (request validation) |
 
 ---
@@ -157,23 +185,23 @@ ends with `completed: true, is_live: false`.
 ### 4.1 Enrolment (e.g. after KYC)
 
 ```
-client ──scan──▶ your service ──▶ /liveness/sessions + steps   → liveness_token
-client ──photo─▶ your service ──▶ /verify (photo, no user_id)            optional duplicate check
-                              ──▶ /embed  (user_id=<your id> + photo + liveness_token)
+client ──scan──▶ your service ──▶ /api/v1/liveness/sessions + steps   → liveness_token
+                              ──▶ /api/v2/embed  (user_id=<your id> + liveness_token)
 ```
 
-- Running `/verify` 1:N before `/embed` lets you detect a face that is **already registered
-  under another account**.
-- Send the token to `/embed` (one token per call: run the duplicate check without it). Set
-  `LIVENESS_REQUIRE_TOKEN_EMBED=true` so a face can only be registered after a live scan.
+- Only a face that passed a live scan gets registered, and the client uploads no photo.
+- Duplicate check (face already registered under another account): a token is single use, so
+  run a second scan and send it to `/api/v2/verify` without `user_id` first — or use v1
+  `/api/v1/verify` with a photo.
+- Simple flows without a scan can still use v1 `/api/v1/embed` with a photo.
 - Store "face enrolled at <time>" on **your** user record.
 
 ### 4.2 Login / step-up verification
 
 ```
 client ──scan──▶ your service ──▶ active scan → liveness_token
-client ──photo─▶ your service ──▶ /verify (photo + user_id=<logged-in id> + liveness_token)
-your service: accept only if  match == true  AND  liveness_token_verified == true
+                              ──▶ /api/v2/verify (user_id=<logged-in id> + liveness_token)
+your service: accept only if  match == true
 ```
 
 Always use **1:1** with the ID of the user being authenticated. Don't trust a `user_id` sent
@@ -183,9 +211,8 @@ by the client.
 
 | Risk | Require | Accept when |
 |---|---|---|
-| Low (unlock app, view data) | photo | `match` and `liveness.is_live` |
-| Medium (login on a new device) | photo + active scan | `match` and `liveness_token_verified` |
-| High (payment, account recovery) | photo + active scan, server set to `LIVENESS_REQUIRE_TOKEN_VERIFY=true` | `match` and `liveness_token_verified` and `liveness.is_live` |
+| Low (unlock app, view data) | photo → v1 `/api/v1/verify` | `match` and `liveness.is_live` |
+| Medium / High (new device, payment, account recovery) | active scan → v2 `/api/v2/verify` | `match` |
 
 While the server runs `LIVENESS_MODE=report`, **your service** decides whether to act on
 `liveness.is_live`. The face service does not block anything in that mode.
@@ -206,6 +233,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 FACE = "http://face-service:8000/api/v1"
+FACE_V2 = "http://face-service:8000/api/v2"
 HEADERS = {"X-API-Key": settings.FACE_API_KEY}
 http = httpx.AsyncClient(timeout=20)
 router = APIRouter()
@@ -228,32 +256,30 @@ async def scan_step(session_id: str, file: UploadFile, user=Depends(current_user
     return JSONResponse(r.json(), status_code=r.status_code)
 
 @router.post("/face/verify")
-async def face_verify(file: UploadFile, liveness_token: str, user=Depends(current_user)):
-    r = await http.post(f"{FACE}/verify", headers=HEADERS,
-                        data={"user_id": user.id, "liveness_token": liveness_token},
-                        files={"file": ("photo.jpg", await file.read(), "image/jpeg")})
+async def face_verify(liveness_token: str, user=Depends(current_user)):
+    # v2: the face comes from the scan, no photo upload
+    r = await http.post(f"{FACE_V2}/verify", headers=HEADERS,
+                        data={"user_id": user.id, "liveness_token": liveness_token})
     if r.status_code != 200:
         raise HTTPException(r.status_code, r.json())
-    v = r.json()
-    ok = v["match"] and v["liveness_token_verified"] is True
-    return {"verified": ok}                 # don't forward embeddings or scores the client doesn't need
+    return {"verified": r.json()["match"]}  # don't forward embeddings or scores the client doesn't need
 ```
 
 ### Node.js (fetch, Node 18+)
 
 ```js
-const FACE = "http://face-service:8000/api/v1";
+const FACE_V2 = "http://face-service:8000/api/v2";
 const headers = { "X-API-Key": process.env.FACE_API_KEY };
 
-async function verifyFace(userId, photoBuffer, token) {
+// v2: the face comes from the liveness scan, no photo upload
+async function verifyFace(userId, token) {
   const form = new FormData();
-  form.append("file", new Blob([photoBuffer], { type: "image/jpeg" }), "photo.jpg");
   form.append("user_id", userId);
-  if (token) form.append("liveness_token", token);
-  const r = await fetch(`${FACE}/verify`, { method: "POST", headers, body: form });
+  form.append("liveness_token", token);
+  const r = await fetch(`${FACE_V2}/verify`, { method: "POST", headers, body: form });
   const body = await r.json();
   if (!r.ok) throw Object.assign(new Error(body.detail), { status: r.status, reason: body.reason });
-  return body.match && body.liveness_token_verified === true;
+  return body.match;
 }
 ```
 
@@ -278,8 +304,7 @@ async function verifyFace(userId, photoBuffer, token) {
 |---|---|---|
 | `MATCH_THRESHOLD` | `0.6` | `match` is true when `score` > this |
 | `LIVENESS_MODE` | `report` | `report`: liveness only reported. `enforce`: non-live faces rejected (verify → `match: false`, embed → 422) |
-| `LIVENESS_REQUIRE_TOKEN_EMBED` | `false` | `true`: `/embed` needs a valid `liveness_token` |
-| `LIVENESS_REQUIRE_TOKEN_VERIFY` | `false` | `true`: `/verify` needs a valid `liveness_token` |
+| `LIVENESS_ACTIVE_ENABLED` | `true` | `false`: no active scan and no `/api/v2` endpoints |
 | `LIVENESS_CHALLENGE_ACTIONS` / `_COUNT` | all 5 / `0` (all) | Actions in a scan |
 | `LIVENESS_STEP_MAX_ATTEMPTS` | `2` | Tries per action |
 | `LIVENESS_TOKEN_TTL_SEC` | `60` | Token lifetime |

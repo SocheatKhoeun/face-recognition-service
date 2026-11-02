@@ -11,6 +11,7 @@ from app.api.dependencies import (
     get_liveness_checker,
 )
 from app.api.v1.router import api_router
+from app.api.v2.router import api_router as api_router_v2
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.domain.models.user import User  # noqa: F401  (registers the table on Base)
@@ -49,11 +50,15 @@ app = FastAPI(
         "All endpoints need the `X-API-Key` header — use **Authorize** to set it."
     ),
     openapi_tags=[
-        {"name": "Face", "description": "Register and verify faces. Passive liveness runs on every call."},
+        {"name": "Face", "description": "Register and verify faces from a photo. Passive liveness runs on every call."},
         {
             "name": "Liveness",
             "description": "Active liveness scan: one action per step, ends with a single-use "
-            "`liveness_token` for `/embed` and `/verify`.",
+            "`liveness_token` for `/api/v2/embed` and `/api/v2/verify`.",
+        },
+        {
+            "name": "Face v2",
+            "description": "Register and verify with a `liveness_token` only — no photo upload.",
         },
     ],
     docs_url="/docs" if _docs else None,
@@ -70,3 +75,4 @@ if settings.cors_allow_origins:
     )
 register_exception_handlers(app)
 app.include_router(api_router, prefix="/api/v1")
+app.include_router(api_router_v2, prefix="/api/v2")

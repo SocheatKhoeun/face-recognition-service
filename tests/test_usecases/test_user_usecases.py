@@ -181,3 +181,24 @@ def test_liveness_on_no_face_still_raises_no_face(user_repo, face_index, embedde
 
     with pytest.raises(NoFaceDetected):
         service.register("alice", b"")
+
+
+def test_register_from_token_without_active_liveness_raises(user_repo, face_index, embedder):
+    from app.core.exceptions import InvalidLivenessToken
+
+    service = make_service(user_repo, face_index, embedder)
+
+    with pytest.raises(InvalidLivenessToken) as e:
+        service.register_from_token("alice", "token")
+    assert e.value.reason == "active_liveness_disabled"
+    assert user_repo.get("alice") is None
+
+
+def test_verify_from_token_without_active_liveness_raises(user_repo, face_index, embedder):
+    from app.core.exceptions import InvalidLivenessToken
+
+    service = make_service(user_repo, face_index, embedder)
+
+    with pytest.raises(InvalidLivenessToken) as e:
+        service.verify_from_token("token", "alice")
+    assert e.value.reason == "active_liveness_disabled"

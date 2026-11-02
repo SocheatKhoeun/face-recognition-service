@@ -161,8 +161,9 @@
   <section>
     <div class="card">
       <h2>Face API</h2>
-      <p class="help">Uses the captured / chosen photo. Liveness (passive) runs inside these calls unless
-        <code>LIVENESS_MODE=off</code>.</p>
+      <p class="help">Without a token: sends the captured / chosen photo to <code>/api/v1</code> (passive
+        liveness runs unless <code>LIVENESS_MODE=off</code>). With a liveness_token from a scan: calls
+        <code>/api/v2</code>, which uses the face from the scan — no photo.</p>
       <div class="tabs" role="tablist" aria-label="Face API action">
         <button class="tab" role="tab" id="tab-embed" data-mode="embed" aria-selected="true">Register<small>/embed</small></button>
         <button class="tab" role="tab" id="tab-verifyN" data-mode="verifyN" aria-selected="false">Verify 1:N<small>who is this?</small></button>
@@ -173,7 +174,7 @@
         <p class="needs" id="modeNeeds"></p>
         <div class="row">
           <button id="btnRun" class="primary">Run</button>
-          <label class="inline" id="tokenOption"><input id="useToken" type="checkbox" disabled> send liveness_token</label>
+          <label class="inline" id="tokenOption"><input id="useToken" type="checkbox" disabled> use liveness_token (v2, no photo)</label>
         </div>
       </div>
     </div>
@@ -214,8 +215,6 @@
     face_changed: "Face jumped or changed during the scan.",
     action_not_detected: "Action not detected — do it more clearly (compare measured vs needed below).",
     token_invalid_or_expired: "Token expired or already used — run a new scan.",
-    face_mismatch: "Token belongs to a different face.",
-    token_required: "This server requires a liveness_token — run a scan first.",
     active_liveness_disabled: "Active liveness is disabled on this server.",
   };
   const PROMPTS = {
@@ -256,9 +255,10 @@
   let busy = false;
 
   // ---------- API ----------
+  // path is relative to /api/v1 unless it starts with "/api/" (e.g. "/api/v2/embed")
   async function api(method, path, form) {
     const base = $("baseUrl").value.trim().replace(/\/+$/, "");
-    const url = base + "/api/v1" + path;
+    const url = base + (path.startsWith("/api/") ? "" : "/api/v1") + path;
     const t0 = performance.now();
     let status = 0, data = null;
     try {
@@ -430,28 +430,29 @@
   async function embed() {
     const userId = $("userId").value.trim();
     if (!userId) return showError("Enter a user_id to register.");
-    if (!needPhoto()) return;
+    const useToken = $("useToken").checked && tokenValid();
+    if (!useToken && !needPhoto()) return;
     const f = new FormData();
     f.append("user_id", userId);
-    f.append("file", photo, "photo.jpg");
-    const sendToken = $("useToken").checked && tokenValid();
-    if (sendToken) f.append("liveness_token", token.value);
-    const res = await withBusy(() => api("POST", "/embed", f));
-    if (sendToken) clearToken(); // single use, whatever the result
+    // v2: the face comes from the liveness scan; v1: the face comes from the photo
+    if (useToken) f.append("liveness_token", token.value);
+    else f.append("file", photo, "photo.jpg");
+    const res = await withBusy(() => api("POST", useToken ? "/api/v2/embed" : "/embed", f));
+    if (useToken) clearToken(); // single use, whatever the result
     render("embed", res);
   }
 
   async function verify(oneToOne, image = photo) {
-    if (!image) return showError("Capture a photo or choose an image first.");
+    const useToken = $("useToken").checked && tokenValid();
+    if (!useToken && !image) return showError("Capture a photo or choose an image first.");
     const userId = $("userId").value.trim();
     if (oneToOne && !userId) return showError("Enter a user_id for 1:1 verify.");
     const f = new FormData();
-    f.append("file", image, "photo.jpg");
+    if (useToken) f.append("liveness_token", token.value);
+    else f.append("file", image, "photo.jpg");
     if (oneToOne) f.append("user_id", userId);
-    const sendToken = $("useToken").checked && tokenValid();
-    if (sendToken) f.append("liveness_token", token.value);
-    const res = await withBusy(() => api("POST", "/verify", f));
-    if (sendToken) clearToken(); // single use, whatever the result
+    const res = await withBusy(() => api("POST", useToken ? "/api/v2/verify" : "/verify", f));
+    if (useToken) clearToken(); // single use, whatever the result
     render("verify", res);
   }
 
@@ -747,14 +748,14 @@
         <dl class="kv">
           <dt>user_id</dt><dd>${escapeHtml(d.user_id ?? "—")}</dd>
           <dt>similarity</dt><dd>${fmt(d.score)}</dd>
-          <dt>liveness token</dt><dd>${d.liveness_token_verified ? badge("verified", "ok") : badge("not sent", "neutral")}</dd>
+          <dt>liveness token</dt><dd>${d.liveness_token_verified ? badge("verified (v2)", "ok") : badge("not used (v1 photo)", "neutral")}</dd>
           ${d.reason ? `<dt>reason</dt><dd>${escapeHtml(d.reason)}</dd>` : ""}
         </dl>${hintFor(d.reason)}${livenessBlock(d.liveness)}`;
     } else if (kind === "embed") {
       html = `<div class="verdict ok">${escapeHtml(d.message)}</div>
         <dl class="kv"><dt>user_id</dt><dd>${escapeHtml(d.user_id)}</dd>
         <dt>embedding</dt><dd>${(d.embedding || []).length} values</dd>
-        <dt>liveness token</dt><dd>${d.liveness_token_verified ? badge("verified", "ok") : badge("not sent", "neutral")}</dd></dl>${livenessBlock(d.liveness)}`;
+        <dt>liveness token</dt><dd>${d.liveness_token_verified ? badge("verified (v2)", "ok") : badge("not used (v1 photo)", "neutral")}</dd></dl>${livenessBlock(d.liveness)}`;
     } else if (kind === "step") {
       const head = d.completed
         ? (d.is_live ? `<div class="verdict ok">LIVE — all ${d.total_steps} actions passed</div>`

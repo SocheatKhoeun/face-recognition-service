@@ -1,4 +1,4 @@
-from typing import Dict, List, Literal, Optional
+from typing import List, Literal
 from urllib.parse import quote
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     EMBEDDING_DIM: int = 512
     MATCH_THRESHOLD: float = 0.6
 
-    # Face liveness (anti-spoofing) on /verify and /embed
+    # Passive face liveness (anti-spoofing) on the photo in v1 /verify and /embed
     # off = no check; report = result in the response only; enforce = reject non-live faces
     LIVENESS_MODE: Literal["off", "report", "enforce"] = "report"
     LIVENESS_THRESHOLD: float = 0.8  # tune on real client photos (L-004) before enforce
@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     LIVENESS_MIN_SHARPNESS: float = 60.0  # Laplacian variance of the face resized to 112 px
     LIVENESS_MAX_YAW: float = 0.4  # nose offset from eye midpoint, in eye distances
 
-    # Active liveness: /liveness/sessions — random actions, one short clip per action
+    # Active liveness: /liveness/sessions — random actions, one short clip per action.
+    # Its token is used by v2 /embed and /verify; false also turns off /api/v2.
     LIVENESS_ACTIVE_ENABLED: bool = True
     # Action pool, comma-separated: blink, turn_left, turn_right, smile, look_up
     LIVENESS_CHALLENGE_ACTIONS: str = "blink,turn_left,turn_right"
@@ -55,9 +56,6 @@ class Settings(BaseSettings):
     LIVENESS_LOOK_UP: float = 0.1  # nose moves this much closer to the eye line
     LIVENESS_SMILE: float = 1.1  # mouth this many times its starting width
     LIVENESS_VIDEO_MIRRORED: bool = False  # set true if the client uploads selfie video mirrored
-    # true = the endpoint only succeeds with a valid liveness_token from an active scan
-    LIVENESS_REQUIRE_TOKEN_EMBED: bool = False
-    LIVENESS_REQUIRE_TOKEN_VERIFY: bool = False
 
     # API auth
     API_KEY: str
@@ -93,10 +91,6 @@ class Settings(BaseSettings):
     @property
     def onnx_providers(self) -> List[str]:
         return [p.strip() for p in self.ONNX_PROVIDERS.split(",") if p.strip()]
-
-    @property
-    def allowed_video_types(self) -> List[str]:
-        return [t.strip().lower() for t in self.ALLOWED_VIDEO_TYPES.split(",") if t.strip()]
 
     @property
     def database_url(self) -> str:

@@ -123,6 +123,4 @@ def get_face_service(
         threshold=settings.MATCH_THRESHOLD,
         liveness=liveness,
         tokens=tokens,
-        require_token_verify=settings.LIVENESS_REQUIRE_TOKEN_VERIFY,
-        require_token_embed=settings.LIVENESS_REQUIRE_TOKEN_EMBED,
     )

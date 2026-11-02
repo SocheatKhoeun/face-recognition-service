@@ -119,9 +119,14 @@ POST /api/v1/liveness/sessions/{session_id}          (multipart: file = clip, mp
 → 200 {"step": 5, …, "completed": true, "is_live": true,
        "liveness_token": "…", "token_expires_in": 60}
 
-POST /api/v1/verify   (file + user_id + liveness_token)
+POST /api/v2/verify   (liveness_token + user_id, no photo)
 → 200 {…, "liveness_token_verified": true}
+POST /api/v2/embed    (liveness_token + user_id, no photo)
+→ 200 {"message": "User registered", …, "liveness_token_verified": true}
 ```
+
+- v2 uses the face embedding captured during the scan (best frontal frame of the first step),
+  stored with the token. The v1 `/embed` and `/verify` take a photo only and no token.
 
 - Failed step → same action again while `attempts_left` > 0 (`LIVENESS_STEP_MAX_ATTEMPTS`), then the
   session ends (`completed: true, is_live: false`). A different face in a later step ends it at once.
@@ -135,7 +140,7 @@ POST /api/v1/verify   (file + user_id + liveness_token)
 `reason` on failure: `clip_too_short`, `no_face`, `multiple_faces`, `face_not_continuous`,
 `face_changed`, `action_not_detected`, `spoof_detected`, `liveness_error`.
 Errors: 404 session unknown/expired/finished, 400 clip not decodable (does not cost an attempt),
-413 clip too large, 401 token missing (when required) / invalid / reused / `face_mismatch`.
+413 clip too large, 401 token invalid / expired / reused (`token_invalid_or_expired`).
 
 ### New errors
 
@@ -177,8 +182,6 @@ tests/conftest.py                            # FakeLivenessDetector
 | `LIVENESS_LOOK_UP` | `0.1` | Nose moves this much toward the eye line |
 | `LIVENESS_SMILE` | `1.1` | Mouth this many times its starting width |
 | `LIVENESS_VIDEO_MIRRORED` | `false` | Set if the app uploads the selfie video mirrored |
-| `LIVENESS_REQUIRE_TOKEN_EMBED` | `false` | v2: require `liveness_token` on `/embed` |
-| `LIVENESS_REQUIRE_TOKEN_VERIFY` | `false` | v2: require `liveness_token` on `/verify` |
 
 ## Limits
 

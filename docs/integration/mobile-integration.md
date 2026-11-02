@@ -25,24 +25,26 @@ Backend teams: see [service-integration.md](service-integration.md).
 
 ## 2. Flows
 
+There are two ways to send the face. The paths are the same; the version differs:
+
+| | Face comes from | Send |
+|---|---|---|
+| **v2** (recommended) `/api/v2/embed`, `/api/v2/verify` | the active liveness scan (§4) | `liveness_token` (+ `user_id`), **no photo** |
+| **v1** `/api/v1/embed`, `/api/v1/verify` | a selfie photo | photo (+ `user_id`), no token; only passive liveness (§3) |
+
 ### Register a face (enrolment)
 
 ```
 1. Active liveness scan                 → liveness_token        §4
-2. Take a selfie (or reuse a frame from the scan)
-3. POST /api/v1/embed  user_id + photo + liveness_token
+2. POST /api/v2/embed  user_id + liveness_token        (no photo)
    → "User registered" / "User face updated", liveness_token_verified: true
 ```
-
-The token is required when the server sets `LIVENESS_REQUIRE_TOKEN_EMBED=true` (and for
-verify, `LIVENESS_REQUIRE_TOKEN_VERIFY=true`). Send it whenever you have one.
 
 ### Verify a face (login, approve an action)
 
 ```
 1. Active liveness scan                 → liveness_token        §4
-2. Take a selfie (or reuse a frame from the scan)
-3. POST /api/v1/verify  photo + user_id + liveness_token
+2. POST /api/v2/verify  liveness_token + user_id        (no photo)
    → match: true/false
 ```
 
@@ -64,7 +66,7 @@ verify, `LIVENESS_REQUIRE_TOKEN_VERIFY=true`). Send it whenever you have one.
 | Faces | Exactly **one** face in view |
 | Light | Even light on the face, no strong backlight |
 
-Every `/embed` and `/verify` response includes a **passive liveness** result:
+Every v1 `/embed` and `/verify` response (photo upload) includes a **passive liveness** result:
 
 ```json
 "liveness": {
@@ -149,19 +151,18 @@ The list of actions and their count are set on the server (`LIVENESS_CHALLENGE_A
 `LIVENESS_CHALLENGE_COUNT`). **Don't hard-code the sequence**: always use `action` /
 `next_action` from the responses.
 
-### 4.3 Using the token (same for `/embed`)
+### 4.3 Using the token (v2, same for `/api/v2/embed`)
 
 ```
-POST /api/v1/verify     multipart: file=<photo>, user_id=<id>, liveness_token=<token>
+POST /api/v2/verify     multipart: liveness_token=<token>, user_id=<id>     (no photo)
 → 200 {"user_id": "alice", "score": 0.82, "match": true,
-       "liveness_token_verified": true, "liveness": {...}}
+       "liveness_token_verified": true, "liveness": null}
 ```
 
-- The token proves the **same person** just passed the scan. A photo of someone else gets
-  **401 `face_mismatch`**.
-- It is **single use** and valid for **60 s**. Call `/verify` right after the scan.
-- Simplest photo: grab a frame from the first ~0.5 s of the first clip (face neutral and
-  frontal) and send it as the verify photo.
+- The server uses the face it captured during the scan, so the app uploads **no photo**.
+- It is **single use** and valid for **60 s**. Call `/api/v2/verify` or `/api/v2/embed`
+  right after the scan.
+- An unknown `user_id` (404) doesn't use up the token; any other answer does.
 
 ### 4.4 Mirroring — important for turn left / right
 
@@ -185,7 +186,8 @@ mirrored**. The server default is `LIVENESS_VIDEO_MIRRORED=false`.
 
 ## 5. Code samples
 
-The samples call your backend at `BASE` (your proxy), which adds `X-API-Key`.
+The samples call your backend (your proxy), which adds `X-API-Key`: `BASE` forwards to the
+face service's `/api/v1`, `BASE_V2` to `/api/v2`.
 
 ### Kotlin (OkHttp)
 
@@ -204,12 +206,12 @@ fun uploadStep(sessionId: String, clip: File): Pair<Int, JSONObject> {
         .execute().use { return it.code to JSONObject(it.body!!.string()) }
 }
 
-fun verify(photo: ByteArray, userId: String, token: String?): Pair<Int, JSONObject> {
+// v2: the face comes from the scan, no photo
+fun verify(userId: String, token: String): Pair<Int, JSONObject> {
     val b = MultipartBody.Builder().setType(MultipartBody.FORM)
-        .addFormDataPart("file", "photo.jpg", photo.toRequestBody("image/jpeg".toMediaType()))
+        .addFormDataPart("liveness_token", token)
         .addFormDataPart("user_id", userId)
-    if (token != null) b.addFormDataPart("liveness_token", token)
-    client.newCall(Request.Builder().url("$BASE/verify").post(b.build()).build())
+    client.newCall(Request.Builder().url("$BASE_V2/verify").post(b.build()).build())
         .execute().use { return it.code to JSONObject(it.body!!.string()) }
 }
 
@@ -246,8 +248,9 @@ func multipart(_ fields: [String: String], file: (name: String, data: Data, type
     return (body, "multipart/form-data; boundary=\(boundary)")
 }
 
-func post(_ path: String, fields: [String: String] = [:], file: (String, Data, String)? = nil) async throws -> (Int, [String: Any]) {
-    var req = URLRequest(url: URL(string: BASE + path)!)
+func post(_ path: String, fields: [String: String] = [:], file: (String, Data, String)? = nil,
+          base: String = BASE) async throws -> (Int, [String: Any]) {
+    var req = URLRequest(url: URL(string: base + path)!)
     req.httpMethod = "POST"
     req.timeoutInterval = 20
     if fields.isEmpty && file == nil {
@@ -280,10 +283,9 @@ func runScan(record: (String) async throws -> URL) async throws -> String? {
     }
 }
 
-// Verify with the token
+// Verify with the token (v2, no photo)
 let (code, v) = try await post("/verify",
-    fields: ["user_id": userId, "liveness_token": token],
-    file: ("photo.jpg", jpegData, "image/jpeg"))
+    fields: ["user_id": userId, "liveness_token": token], base: BASE_V2)
 ```
 
 ---
@@ -318,10 +320,10 @@ All errors are JSON: `{"detail": "<text>", "reason": "<code, when available>"}`.
 | HTTP | When | App action |
 |---|---|---|
 | 400 | `No face detected` (photo) or `Clip could not be decoded` (scan) | Retake |
-| 401 | Liveness token missing / expired / reused / other face (`reason` says which) | Run a new scan |
+| 401 | v2: liveness token expired or already used (`reason: token_invalid_or_expired`) | Run a new scan |
 | 404 | Unknown `user_id` (1:1 verify), or liveness session expired/finished | Register first / new session |
 | 413 | Clip too large | Lower bitrate/resolution |
-| 422 | Only when the server runs `LIVENESS_MODE=enforce`: `/embed` face not live or poor quality (see `reason`) | Show hint, retake |
+| 422 | Only when the server runs `LIVENESS_MODE=enforce`: v1 `/embed` face not live or poor quality (see `reason`) | Show hint, retake |
 
 ---
 
@@ -329,7 +331,8 @@ All errors are JSON: `{"detail": "<text>", "reason": "<code, when available>"}`.
 
 - [ ] Register, then verify 1:1 with the same person → `match: true`
 - [ ] Verify with another person → `match: false`
-- [ ] Full scan with all actions → token → verify → `liveness_token_verified: true`
+- [ ] Full scan with all actions → token → `/api/v2/verify` → `match: true`, `liveness_token_verified: true`
+- [ ] Full scan → token → `/api/v2/embed` registers the face without a photo
 - [ ] Reusing a token → 401
 - [ ] `turn_left` passes when turning **your** left (mirroring, §4.4) — iOS and Android
 - [ ] Doing nothing during a step → `action_not_detected`, retry offered

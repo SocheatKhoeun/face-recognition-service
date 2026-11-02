@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_active_liveness, get_face_service, verify_api_key
 from app.api.v1.router import api_router
+from app.api.v2.endpoints import face as face_v2
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.infrastructure.liveness_session_store import InMemorySessionStore
@@ -21,18 +22,18 @@ CLIP = ("clip.mp4", b"\x00\x00\x00\x18ftypmp42", "video/mp4")
 
 @pytest.fixture
 def make_client(user_repo, face_index, embedder, liveness_detector):
-    def _make(clips, require_verify=False, require_embed=False):
+    def _make(clips):
         svc = service(InMemorySessionStore(), FakeAnalyzer(clips), liveness_detector, challenge=ORDER)
         app = FastAPI()
         register_exception_handlers(app)
         app.include_router(api_router, prefix="/api/v1")
+        app.include_router(face_v2.router, prefix="/api/v2")
         app.dependency_overrides[verify_api_key] = lambda: None
         app.dependency_overrides[get_active_liveness] = lambda: svc
         app.dependency_overrides[get_face_service] = lambda: FaceService(
-            user_repo, face_index, embedder, 0.6, tokens=svc,
-            require_token_verify=require_verify, require_token_embed=require_embed,
+            user_repo, face_index, embedder, 0.6, tokens=svc
         )
-        # alice is already registered (directly, so the embed setting doesn't matter here)
+        # alice is already registered
         FaceService(user_repo, face_index, embedder, 0.6).register("alice", ALICE.encode())
         return TestClient(app)
 
@@ -57,11 +58,8 @@ def run_scan(client):
             return results
 
 
-def verify(client, token=None, file=ALICE, user_id="alice"):
-    data = {"user_id": user_id}
-    if token:
-        data["liveness_token"] = token
-    return client.post("/api/v1/verify", data=data, files={"file": ("v.json", file, "application/json")})
+def verify(client, file=ALICE, user_id="alice"):
+    return client.post("/api/v1/verify", data={"user_id": user_id}, files={"file": ("v.json", file, "application/json")})
 
 
 def test_step_by_step_then_verify(make_client):
@@ -73,7 +71,7 @@ def test_step_by_step_then_verify(make_client):
     assert [r["next_action"] for r in results] == [SMILE, BLINK, None]
     token = results[-1]["liveness_token"]
     assert results[-1]["is_live"] is True and token
-    r = verify(client, token)
+    r = verify_from_scan(client, token, user_id="alice")
     assert r.status_code == 200
     assert r.json()["match"] is True and r.json()["liveness_token_verified"] is True
 
@@ -87,38 +85,6 @@ def test_failed_step_offers_retry_then_ends(make_client):
     assert (results[0]["next_action"], results[0]["attempts_left"]) == (TURN_LEFT, 1)
     assert results[-1]["completed"] is True and results[-1]["is_live"] is False
     assert results[-1]["check"]["passes_when"] == "above"
-
-
-def test_reused_token_is_401(make_client):
-    client = make_client(GOOD)
-    token = run_scan(client)[-1]["liveness_token"]
-    verify(client, token)
-
-    r = verify(client, token)
-
-    assert r.status_code == 401 and r.json()["reason"] == "token_invalid_or_expired"
-
-
-def test_token_used_with_another_face_is_401(make_client):
-    client = make_client(GOOD)
-    token = run_scan(client)[-1]["liveness_token"]
-
-    r = verify(client, token, file=BOB)
-
-    assert r.status_code == 401 and r.json()["reason"] == "face_mismatch"
-
-
-def test_verify_without_token_still_works_by_default(make_client):
-    r = verify(make_client(GOOD))
-    assert r.status_code == 200 and r.json()["liveness_token_verified"] is None
-
-
-def test_require_token_on_verify(make_client):
-    client = make_client(GOOD, require_verify=True)
-
-    r = verify(client)
-    assert r.status_code == 401 and r.json()["reason"] == "token_required"
-    assert verify(client, run_scan(client)[-1]["liveness_token"]).status_code == 200
 
 
 def test_unknown_session_is_404(make_client):
@@ -136,58 +102,138 @@ def test_clip_too_large_is_413(make_client, monkeypatch):
     assert r.status_code == 413
 
 
-# --- liveness_token on /embed --------------------------------------------------------
+# --- v1 /embed and /verify: photo only, no liveness_token -----------------------------
 
 
-def embed(client, token=None, file=BOB, user_id="bob"):
-    data = {"user_id": user_id}
-    if token:
-        data["liveness_token"] = token
-    return client.post("/api/v1/embed", data=data, files={"file": ("e.json", file, "application/json")})
-
-
-def test_embed_with_token(make_client, user_repo):
+def test_v1_ignores_liveness_token_field(make_client, user_repo):
     client = make_client(GOOD)
-    token = run_scan(client)[-1]["liveness_token"]  # scan of alice's face
+    token = run_scan(client)[-1]["liveness_token"]
+    files = {"file": ("e.json", BOB, "application/json")}
 
-    r = embed(client, token, file=ALICE, user_id="alice2")
-
-    assert r.status_code == 200
-    assert r.json()["liveness_token_verified"] is True
-    assert user_repo.get("alice2") is not None
-
-
-def test_embed_without_token_still_works_by_default(make_client, user_repo):
-    r = embed(make_client(GOOD))
+    r = client.post("/api/v1/embed", data={"user_id": "bob", "liveness_token": token}, files=files)
 
     assert r.status_code == 200 and r.json()["liveness_token_verified"] is None
     assert user_repo.get("bob") is not None
+    assert verify(client).json()["liveness_token_verified"] is None
+    # the token was not spent by v1: it still works on v2
+    assert verify_from_scan(client, token, user_id="alice").status_code == 200
 
 
-def test_require_token_on_embed(make_client, user_repo):
-    client = make_client(GOOD, require_embed=True)
-
-    r = embed(client)
-    assert r.status_code == 401 and r.json()["reason"] == "token_required"
-    assert user_repo.get("bob") is None
-
-    token = run_scan(client)[-1]["liveness_token"]
-    assert embed(client, token, file=ALICE, user_id="alice2").status_code == 200
+# --- v2 /embed (token only, no photo) ------------------------------------------------
 
 
-def test_embed_with_another_faces_token_saves_nothing(make_client, user_repo):
+def embed_from_scan(client, token, user_id="carol"):
+    return client.post("/api/v2/embed", data={"user_id": user_id, "liveness_token": token})
+
+
+def test_embed_from_scan_registers_without_photo(make_client, user_repo):
     client = make_client(GOOD)
-    token = run_scan(client)[-1]["liveness_token"]  # alice's scan
+    token = run_scan(client)[-1]["liveness_token"]  # scan of alice's face
 
-    r = embed(client, token, file=BOB, user_id="bob")
+    r = embed_from_scan(client, token)
 
-    assert r.status_code == 401 and r.json()["reason"] == "face_mismatch"
-    assert user_repo.get("bob") is None
+    assert r.status_code == 200
+    body = r.json()
+    assert body["message"] == "User registered" and body["liveness_token_verified"] is True
+    assert user_repo.get("carol") is not None
+    # the saved face is the scanned one: a photo of that face now matches carol
+    assert verify(client, user_id="carol").json()["match"] is True
 
 
-def test_embed_and_verify_settings_are_independent(make_client):
-    only_embed = make_client(GOOD, require_embed=True)
-    assert verify(only_embed).status_code == 200  # verify not affected
+def test_embed_from_scan_updates_existing_user(make_client, user_repo):
+    client = make_client(GOOD)
+    user_repo.store["alice"].embedding = BOB  # alice's stored face is someone else
+    token = run_scan(client)[-1]["liveness_token"]
 
-    only_verify = make_client(GOOD, require_verify=True)
-    assert embed(only_verify).status_code == 200  # embed not affected
+    r = embed_from_scan(client, token, user_id="alice")
+
+    assert r.status_code == 200 and r.json()["message"] == "User face updated"
+    assert json.loads(user_repo.get("alice").embedding) == json.loads(ALICE)
+
+
+def test_embed_from_scan_token_is_single_use(make_client, user_repo):
+    client = make_client(GOOD)
+    token = run_scan(client)[-1]["liveness_token"]
+    assert embed_from_scan(client, token).status_code == 200
+
+    r = embed_from_scan(client, token, user_id="dave")
+
+    assert r.status_code == 401 and r.json()["reason"] == "token_invalid_or_expired"
+    assert user_repo.get("dave") is None
+
+
+def test_embed_from_scan_rejects_unknown_token(make_client, user_repo):
+    r = embed_from_scan(make_client(GOOD), "nope")
+
+    assert r.status_code == 401 and r.json()["reason"] == "token_invalid_or_expired"
+    assert user_repo.get("carol") is None
+
+
+def test_embed_from_scan_needs_both_fields(make_client):
+    client = make_client(GOOD)
+    assert client.post("/api/v2/embed", data={"user_id": "carol"}).status_code == 422
+    assert client.post("/api/v2/embed", data={"liveness_token": "x"}).status_code == 422
+
+
+# --- v2 /verify (token only, no photo) -----------------------------------------------
+
+
+def verify_from_scan(client, token, user_id=None):
+    data = {"liveness_token": token}
+    if user_id:
+        data["user_id"] = user_id
+    return client.post("/api/v2/verify", data=data)
+
+
+def test_verify_from_scan_one_to_one(make_client):
+    client = make_client(GOOD)
+    token = run_scan(client)[-1]["liveness_token"]  # scan of alice's face
+
+    r = verify_from_scan(client, token, user_id="alice")
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["match"] is True and body["user_id"] == "alice"
+    assert body["liveness_token_verified"] is True
+
+
+def test_verify_from_scan_one_to_n(make_client):
+    client = make_client(GOOD)
+    token = run_scan(client)[-1]["liveness_token"]
+
+    r = verify_from_scan(client, token)
+
+    assert r.status_code == 200 and r.json()["match"] is True and r.json()["user_id"] == "alice"
+
+
+def test_verify_from_scan_other_user_no_match(make_client, user_repo):
+    client = make_client(GOOD)
+    user_repo.add("bob", BOB)
+    token = run_scan(client)[-1]["liveness_token"]  # alice's face
+
+    r = verify_from_scan(client, token, user_id="bob")
+
+    assert r.status_code == 200 and r.json()["match"] is False and r.json()["user_id"] is None
+
+
+def test_verify_from_scan_token_is_single_use(make_client):
+    client = make_client(GOOD)
+    token = run_scan(client)[-1]["liveness_token"]
+    assert verify_from_scan(client, token, user_id="alice").status_code == 200
+
+    r = verify_from_scan(client, token, user_id="alice")
+
+    assert r.status_code == 401 and r.json()["reason"] == "token_invalid_or_expired"
+
+
+def test_verify_from_scan_unknown_user_keeps_token(make_client):
+    client = make_client(GOOD)
+    token = run_scan(client)[-1]["liveness_token"]
+
+    assert verify_from_scan(client, token, user_id="nobody").status_code == 404
+    assert verify_from_scan(client, token, user_id="alice").status_code == 200
+
+
+def test_verify_from_scan_needs_token(make_client):
+    r = make_client(GOOD).post("/api/v2/verify", data={"user_id": "alice"})
+    assert r.status_code == 422

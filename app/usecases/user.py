@@ -29,9 +29,7 @@ class FaceService:
         embedder: FaceEmbedder,
         threshold: float,
         liveness: Optional[LivenessChecker] = None,  # None = LIVENESS_MODE off
-        tokens: Optional[ActiveLivenessService] = None,  # None = active liveness disabled
-        require_token_verify: bool = False,
-        require_token_embed: bool = False,
+        tokens: Optional[ActiveLivenessService] = None,  # None = active liveness disabled (v2 off)
     ):
         self.users = users
         self.index = index
@@ -39,8 +37,6 @@ class FaceService:
         self.threshold = threshold
         self.liveness = liveness
         self.tokens = tokens
-        self.require_token_verify = require_token_verify
-        self.require_token_embed = require_token_embed
 
     def _analyze(self, image_bytes: bytes) -> Tuple[np.ndarray, Optional[LivenessResult]]:
         """Embedding of the best face, plus the liveness result when liveness is on."""
@@ -55,32 +51,40 @@ class FaceService:
             raise NoFaceDetected()
         return analyzed.faces[0].embedding, self.liveness.check(analyzed.image, analyzed.faces)
 
-    def _check_token(self, token: Optional[str], emb: np.ndarray, required: bool) -> Optional[bool]:
-        """True if a valid active-liveness token was given for this face; None if none given."""
-        if token:
-            if self.tokens is None:
-                raise InvalidLivenessToken(reason="active_liveness_disabled")
-            self.tokens.consume_token(token, emb)
-            return True
-        if required:
-            raise InvalidLivenessToken(reason="token_required")
-        return None
-
     @staticmethod
     def _rejected(liveness: Optional[LivenessResult]) -> bool:
         return liveness is not None and liveness.mode == "enforce" and not liveness.is_live
 
-    def register(
-        self, user_id: str, image_bytes: bytes, liveness_token: Optional[str] = None
-    ) -> RegisterResponse:
+    def register(self, user_id: str, image_bytes: bytes) -> RegisterResponse:
         emb, liveness = self._analyze(image_bytes)
-        # checked before anything is saved: a bad token never registers a face
-        token_verified = self._check_token(liveness_token, emb, self.require_token_embed)
         if self._rejected(liveness):
             if liveness.reason in QUALITY_REASONS:
                 raise PoorImageQuality(reason=liveness.reason)
             raise LivenessCheckFailed(reason=liveness.reason)
 
+        message = self._save_embedding(user_id, emb)
+        return RegisterResponse(
+            message=message,
+            user_id=user_id,
+            embedding=emb.tolist(),
+            liveness=liveness,
+        )
+
+    def register_from_token(self, user_id: str, liveness_token: str) -> RegisterResponse:
+        """Register / update a face from a passed liveness scan, without a photo: the token
+        carries the embedding captured during the scan."""
+        if self.tokens is None:
+            raise InvalidLivenessToken(reason="active_liveness_disabled")
+        emb = self.tokens.redeem_token(liveness_token)
+        message = self._save_embedding(user_id, emb)
+        return RegisterResponse(
+            message=message,
+            user_id=user_id,
+            embedding=emb.tolist(),
+            liveness_token_verified=True,
+        )
+
+    def _save_embedding(self, user_id: str, emb: np.ndarray) -> str:
         emb_json = json.dumps(emb.tolist())
 
         if self.users.get(user_id) is not None:
@@ -93,29 +97,16 @@ class FaceService:
             self.users.add(user_id, emb_json)
             self.index.add(user_id, emb)
             message = "User registered"
+        return message
 
-        return RegisterResponse(
-            message=message,
-            user_id=user_id,
-            embedding=emb.tolist(),
-            liveness=liveness,
-            liveness_token_verified=token_verified,
-        )
-
-    def verify(
-        self,
-        image_bytes: bytes,
-        user_id: Optional[str] = None,
-        liveness_token: Optional[str] = None,
-    ) -> VerifyResponse:
+    def verify(self, image_bytes: bytes, user_id: Optional[str] = None) -> VerifyResponse:
         if user_id is not None:
-            return self._verify_against_user(image_bytes, user_id, liveness_token)
+            return self._verify_against_user(image_bytes, user_id)
 
         if len(self.index) == 0:
             raise NoUsersRegistered()
 
         emb, liveness = self._analyze(image_bytes)
-        token_verified = self._check_token(liveness_token, emb, self.require_token_verify)
         if self._rejected(liveness):
             return self._liveness_rejected(liveness)
 
@@ -127,18 +118,14 @@ class FaceService:
             score=score,
             match=matched,
             liveness=liveness,
-            liveness_token_verified=token_verified,
         )
 
-    def _verify_against_user(
-        self, image_bytes: bytes, user_id: str, liveness_token: Optional[str] = None
-    ) -> VerifyResponse:
+    def _verify_against_user(self, image_bytes: bytes, user_id: str) -> VerifyResponse:
         user = self.users.get(user_id)
         if user is None:
             raise UserNotFound()
 
         emb, liveness = self._analyze(image_bytes)
-        token_verified = self._check_token(liveness_token, emb, self.require_token_verify)
         if self._rejected(liveness):
             return self._liveness_rejected(liveness)
 
@@ -151,7 +138,34 @@ class FaceService:
             score=score,
             match=matched,
             liveness=liveness,
-            liveness_token_verified=token_verified,
+        )
+
+    def verify_from_token(self, liveness_token: str, user_id: Optional[str] = None) -> VerifyResponse:
+        """Verify the face captured during a passed liveness scan, without a photo:
+        1:1 with `user_id`, otherwise 1:N. Checks that need no token run first, so a
+        missing user or empty index doesn't spend the token."""
+        if self.tokens is None:
+            raise InvalidLivenessToken(reason="active_liveness_disabled")
+
+        if user_id is not None:
+            user = self.users.get(user_id)
+            if user is None:
+                raise UserNotFound()
+            emb = self.tokens.redeem_token(liveness_token)
+            stored_emb = np.array(json.loads(user.embedding), dtype="float32")
+            matched_id, score = user_id, float(np.dot(emb, stored_emb))
+        else:
+            if len(self.index) == 0:
+                raise NoUsersRegistered()
+            emb = self.tokens.redeem_token(liveness_token)
+            matched_id, score = self.index.search(emb)
+
+        matched = score > self.threshold
+        return VerifyResponse(
+            user_id=matched_id if matched else None,
+            score=score,
+            match=matched,
+            liveness_token_verified=True,
         )
 
     @staticmethod
